@@ -40,14 +40,10 @@ app = Dash(
 server = app.server
 server.wsgi_app = ProxyFix(server.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
-def _plotly_bundle_url() -> str:
-    """URL con la que dcc.Graph pide plotly.js cuando aparece el primer gráfico.
-
-    Se usa en un <link rel="preload">, para que el navegador empiece a bajar plotly.js (~1,4 MB)
-    en paralelo al cargar la página. No se usa `eager_loading=True` porque además bajaría y ejecutaría
-    todos los componentes asíncronos de Dash (MathJax, tablas, Markdown...): ~3 MB que la app no usa.
-    """
-    return f"{app.config.requests_pathname_prefix}_dash-component-suites/plotly/package_data/plotly.min.js"
+# plotly.js: se sirve assets/plotly-basic-4.1.1.min.js (solo scatter, bar y pie: los únicos tipos que usa la
+# app; ~330 KB comprimido contra ~1,5 MB del bundle completo). Al cargarse antes que la app define
+# window.Plotly, y dcc.Graph lo usa en lugar de pedir el bundle completo. Debe coincidir con la versión de
+# plotly.js que trae el paquete Python (plotly 7.1.0 → plotly.js 4.1.1).
 
 
 app.index_string = f"""<!DOCTYPE html>
@@ -57,7 +53,6 @@ app.index_string = f"""<!DOCTYPE html>
         <title>{{%title%}}</title>
         <meta name="description" content="{APP_DESCRIPTION}">
         <meta name="theme-color" content="#0e1117">
-        <link rel="preload" href="{_plotly_bundle_url()}" as="script">
         <script>
             // Tema guardado (dcc.Store "theme" en localStorage), aplicado antes de pintar para evitar el parpadeo
             try {{ if (JSON.parse(localStorage.getItem("theme")) === "light") document.documentElement.dataset.theme = "light"; }} catch (e) {{}}

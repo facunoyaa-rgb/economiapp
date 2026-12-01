@@ -525,3 +525,11 @@ def test_status_shows_background_refresh(tmp_path, monkeypatch):
     _fresh_cache(tmp_path, monkeypatch, minutes_ago=4)
     data = replace(get_macro_data(), refreshing=True)
     assert "Actualizando en segundo plano" in str(app.status_view(data))
+
+
+def test_index_loads_basic_plotly_bundle():
+    import app
+
+    html_ = app.app.server.test_client().get("/").get_data(as_text=True)
+    assert "plotly-basic-4.1.1.min.js" in html_
+    assert "package_data/plotly.min.js" not in html_
