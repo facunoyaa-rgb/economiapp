@@ -961,7 +961,10 @@ def _needs_refresh(config: dict, data: MacroData) -> bool:
         return True
     max_age_h = config.get("cache", {}).get("max_age_hours", 6)
     age_h = (datetime.now(timezone.utc) - data.fetched_at).total_seconds() / 3600
-    return age_h >= max_age_h or not set(resolve_catalog(config)) <= set(data.df.columns)
+    # Faltantes = series del catálogo que nunca se intentaron (p. ej. recién agregadas a config.json).
+    # Las que se intentaron y la fuente no devolvió figuran en series_status y esperan al vencimiento.
+    missing = set(resolve_catalog(config)) - set(data.df.columns) - set(data.series_status)
+    return age_h >= max_age_h or bool(missing)
 
 
 def _bg_running() -> bool:

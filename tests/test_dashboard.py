@@ -533,3 +533,26 @@ def test_index_loads_basic_plotly_bundle():
     html_ = app.app.server.test_client().get("/").get_data(as_text=True)
     assert "plotly-basic-4.1.1.min.js" in html_
     assert "package_data/plotly.min.js" not in html_
+
+
+def test_series_without_data_does_not_refresh_on_every_request(tmp_path, monkeypatch):
+    """Una serie del catálogo que la fuente nunca devolvió no debe disparar una descarga por pedido."""
+    import pipeline
+
+    calls = _fresh_cache(tmp_path, monkeypatch, minutes_ago=4)
+    cfg = pipeline.load_config()
+    catalog = list(resolve_catalog(cfg))
+    idx = pd.date_range("2026-01-01", periods=3, freq="MS", name="Fecha")
+    partial = pd.DataFrame({c: [1.0, 2.0, 3.0] for c in catalog[1:]}, index=idx)  # la primera nunca llegó
+    write_cache(cfg, partial, {"fetched_at": datetime.now(timezone.utc).isoformat(), "series": {}})
+    pipeline._MEMO.clear()
+
+    def _partial_fetch(_cfg):
+        calls["n"] += 1
+        return partial, {}
+
+    monkeypatch.setattr("pipeline.fetch_all", _partial_fetch)
+    for _ in range(5):
+        data = get_macro_data()
+    assert calls["n"] <= 1
+    assert data.refreshing is False
