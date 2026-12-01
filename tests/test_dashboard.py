@@ -437,3 +437,122 @@ def test_last_date_uses_daily_panel():
     assert data.is_daily("TC_Mayorista") and not data.is_daily("EMAE_Original")
     last = data.last_date("TC_Mayorista")
     assert last == data.daily_df.loc[data.daily_df["TC_Mayorista"].notna(), "Fecha"].max()
+
+
+# --------------------------------------------------------------------------- #
+# Caché "sirve y actualiza"
+# --------------------------------------------------------------------------- #
+def _blocking_fetch(monkeypatch, tmp_path):
+    """Caché vencida (7 h) y un fetch que espera un Event antes de devolver."""
+    import threading
+
+    calls = _fresh_cache(tmp_path, monkeypatch, minutes_ago=7 * 60)
+    gate = threading.Event()
+    import pipeline
+
+    cfg = pipeline.load_config()
+    idx = pd.date_range("2026-01-01", periods=4, freq="MS", name="Fecha")
+    new_raw = pd.DataFrame({c: [1.0, 2.0, 3.0, 4.0] for c in resolve_catalog(cfg)}, index=idx)
+
+    def _slow_fetch(_cfg):
+        calls["n"] += 1
+        gate.wait(5)
+        return new_raw, {}
+
+    monkeypatch.setattr("pipeline.fetch_all", _slow_fetch)
+    monkeypatch.setattr("pipeline.BACKGROUND_SYNC", False)
+    return calls, gate
+
+
+def test_stale_cache_is_served_immediately_and_refreshes_in_background(tmp_path, monkeypatch):
+    import pipeline
+
+    calls, gate = _blocking_fetch(monkeypatch, tmp_path)
+    data = get_macro_data()
+    assert data.source == "cache" and data.refreshing is True
+    assert len(data.df) == 3
+    gate.set()
+    pipeline._BG["thread"].join(5)
+    assert calls["n"] == 1
+    after = get_macro_data()
+    assert after.source == "api" and after.refreshing is False
+    assert len(after.df) == 4
+
+
+def test_only_one_background_refresh_at_a_time(tmp_path, monkeypatch):
+    import pipeline
+
+    calls, gate = _blocking_fetch(monkeypatch, tmp_path)
+    for _ in range(5):
+        assert get_macro_data().refreshing is True
+    gate.set()
+    pipeline._BG["thread"].join(5)
+    assert calls["n"] == 1
+
+
+def test_background_refresh_failure_keeps_old_cache(tmp_path, monkeypatch):
+    calls = _fresh_cache(tmp_path, monkeypatch, minutes_ago=7 * 60)
+
+    def _boom(_cfg):
+        calls["n"] += 1
+        raise ConnectionError("API caída simulada")
+
+    monkeypatch.setattr("pipeline.fetch_all", _boom)
+    data = get_macro_data()
+    assert len(data.df) == 3 and data.refreshing is False
+    assert data.source == "cache_desactualizada"
+    # No se reintenta en cada pedido mientras dura la espera tras un fallo
+    get_macro_data()
+    assert calls["n"] == 1
+
+
+def test_no_cache_downloads_in_foreground(tmp_path, monkeypatch):
+    import pipeline
+
+    calls = _fresh_cache(tmp_path, monkeypatch, minutes_ago=4)
+    for p in tmp_path.iterdir():
+        p.unlink()
+    pipeline._MEMO.clear()
+    data = get_macro_data()
+    assert data.source == "api" and calls["n"] == 1
+
+
+def test_status_shows_background_refresh(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    import app
+
+    _fresh_cache(tmp_path, monkeypatch, minutes_ago=4)
+    data = replace(get_macro_data(), refreshing=True)
+    assert "Actualizando en segundo plano" in str(app.status_view(data))
+
+
+def test_index_loads_basic_plotly_bundle():
+    import app
+
+    html_ = app.app.server.test_client().get("/").get_data(as_text=True)
+    assert "plotly-basic-4.1.1.min.js" in html_
+    assert "package_data/plotly.min.js" not in html_
+
+
+def test_series_without_data_does_not_refresh_on_every_request(tmp_path, monkeypatch):
+    """Una serie del catálogo que la fuente nunca devolvió no debe disparar una descarga por pedido."""
+    import pipeline
+
+    calls = _fresh_cache(tmp_path, monkeypatch, minutes_ago=4)
+    cfg = pipeline.load_config()
+    catalog = list(resolve_catalog(cfg))
+    idx = pd.date_range("2026-01-01", periods=3, freq="MS", name="Fecha")
+    partial = pd.DataFrame({c: [1.0, 2.0, 3.0] for c in catalog[1:]}, index=idx)  # la primera nunca llegó
+    write_cache(cfg, partial, {"fetched_at": datetime.now(timezone.utc).isoformat(), "series": {}})
+    pipeline._MEMO.clear()
+
+    def _partial_fetch(_cfg):
+        calls["n"] += 1
+        return partial, {}
+
+    monkeypatch.setattr("pipeline.fetch_all", _partial_fetch)
+    for _ in range(5):
+        data = get_macro_data()
+    assert calls["n"] <= 1
+    assert data.refreshing is False
