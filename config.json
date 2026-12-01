@@ -854,7 +854,7 @@
           "unidad": "Porcentaje (%)"
         },
         "pobreza_personas": {
-          "id": "64.2_POBLACION_NUA_0_0_32_52",
+          "id": "64.2_POBLACION_NUA_0_0_34_74",
           "field_title": "poblacion_pobre_pct_total_continua",
           "csv_url": "https://infra.datos.gob.ar/catalog/sspm/dataset/64/distribution/64.2/download/poblacion-con-ingresos-por-debajo-linea-pobreza-eph-continua.csv",
           "descripcion": "Incidencia de la pobreza en personas (EPH continua, %)",
