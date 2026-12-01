@@ -67,3 +67,11 @@ de botella, así que no se cargan series en etapas.
 
 Rama `velocidad-carga`, prueba local (DASH_PORT=8061), OK explícito para fusionar y para
 desplegar; backup en /root/backups antes del deploy.
+
+## Resultados (local, 2026-11-30)
+
+- plotly.js: 1,5 MB → 0,33 MB comprimido (brotli); ~4,6 MB → 1,2 MB a parsear. Chrome local: las 9 pestañas
+  dibujan con el bundle básico, tema claro y locale es OK, consola sin errores, no se pide el bundle completo.
+- Caché vencida: se responde con la caché al instante (antes: 14,5 s en el VPS); la descarga corre en un hilo.
+- Serie de pobreza corregida: ya no falla el lote de EPH.
+- Pendiente: medir en producción después del deploy.
