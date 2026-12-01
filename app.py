@@ -13,7 +13,7 @@ from dash import ALL, Dash, Input, Output, State, callback, clientside_callback,
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import ui.theme  # noqa: F401  (registra el template de Plotly)
-from pipeline import CSV_FALLBACK, ERROR, FROM_CACHE, MacroData, get_macro_data
+from pipeline import CSV_FALLBACK, ERROR, FROM_CACHE, MacroData, get_macro_data, start_periodic_refresh
 from ui.format import fmt_ago, fmt_day, fmt_month
 from ui.theme import set_theme
 from views import actividad, alta_frecuencia, datos, dinero, explorador, externo, fiscal, precios, resumen
@@ -347,7 +347,8 @@ def status_view(data: MacroData) -> html.Details:
             html.Summary(
                 [html.Span(className=f"dot dot--{level}", **{"aria-hidden": "true"}),
                  html.Span(f"{n_ok}/{n_tot} series"),
-                 html.Span(f" · descarga {fmt_ago(data.fetched_at)}", className="muted")],
+                 html.Span(f" · descarga {fmt_ago(data.fetched_at)}", className="muted"),
+                 html.Span(" · actualizando…", className="muted") if data.refreshing else None],
                 title=state_txt or "Todas las series se descargaron correctamente",
             ),
             html.Div(
@@ -356,6 +357,8 @@ def status_view(data: MacroData) -> html.Details:
                               {"api": "Fuentes en vivo (recién descargado)", "cache": "Caché local",
                                "cache_desactualizada": "Caché local (sin conexión remota)"}[data.source]]),
                     html.Div([html.Strong("Últimos datos: "), _last_period_text(data)]),
+                    html.Div("Actualizando en segundo plano… Los datos nuevos aparecen al cambiar de pestaña "
+                             "o de período.") if data.refreshing else None,
                     html.Div([html.Strong("Atención: "), state_txt]) if state_txt else None,
                     html.Table([html.Thead(html.Tr([html.Th("Serie"), html.Th("Estado"), html.Th("Último dato")])),
                                 html.Tbody(rows)], className="status-table"),
@@ -458,6 +461,11 @@ def download_daily_csv(n_clicks: int):
         return no_update
     data = get_macro_data(force=False)
     return dcc.send_data_frame(data.daily_df.to_csv, "macro_argentina_diario.csv", index=False)
+
+
+# Mantiene la caché al día aunque no haya visitas (y precalienta la memoria al arrancar).
+if os.environ.get("ECONOMIAPP_NO_BG_REFRESH") != "1":
+    start_periodic_refresh(interval_minutes=30)
 
 
 if __name__ == "__main__":

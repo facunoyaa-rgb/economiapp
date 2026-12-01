@@ -815,6 +815,7 @@ class MacroData:
     fx_quotes: list[dict] = field(default_factory=list)
     refresh_skipped: bool = False                         # se pidió actualizar, pero la caché es muy reciente
     min_refresh_minutes: int = 15
+    refreshing: bool = False                              # datos vencidos mientras se descarga en segundo plano
 
     @property
     def n_ok(self) -> int:
@@ -881,11 +882,13 @@ def _cache_age_minutes(config: dict) -> float | None:
     return (datetime.now(timezone.utc) - fetched_at).total_seconds() / 60
 
 
-def _memo_get(config: dict) -> MacroData | None:
+def _memo_get(config: dict, allow_stale: bool = False) -> MacroData | None:
     entry = _MEMO.get(str(_cache_paths(config)[0]))
     if not entry or entry["signature"] != _cache_signature(config):
         return None
     data: MacroData = entry["data"]
+    if allow_stale:
+        return data
     now = datetime.now(timezone.utc)
     if data.source == "cache_desactualizada":
         fresh = (now - entry["created_at"]).total_seconds() / 60 < MEMO_STALE_RETRY_MINUTES
@@ -906,8 +909,10 @@ def _memo_put(config: dict, data: MacroData) -> None:
 def get_macro_data(config_path: str | Path = DEFAULT_CONFIG, force: bool = False) -> MacroData:
     """Punto de entrada principal.
 
-    Devuelve los datos desde la memoria del proceso o la caché si están frescos; si no, descarga.
-    `force=True` (botón Actualizar) se respeta como máximo una vez cada `cache.min_refresh_minutes`.
+    Devuelve al instante lo que haya en memoria o en la caché. Si está vencida, se sirve igual y se
+    lanza una descarga en segundo plano; solo se espera una descarga si no hay caché.
+    `force=True` (botón Actualizar) descarga en primer plano, como máximo una vez cada
+    `cache.min_refresh_minutes`.
     """
     config = load_config(config_path)
     min_refresh = int(config.get("cache", {}).get("min_refresh_minutes", 15))
@@ -917,20 +922,122 @@ def get_macro_data(config_path: str | Path = DEFAULT_CONFIG, force: bool = False
         if age_min is not None and age_min < min_refresh:
             force, skipped = False, True
 
-    data = None if force else _memo_get(config)
-    if data is None:
+    if force:
         with _FETCH_LOCK:
             # Mientras esperábamos el candado, otra solicitud pudo haber descargado.
-            if force:
-                age_min = _cache_age_minutes(config)
-                if age_min is not None and age_min < 1:
-                    force = False
-            data = None if force else _memo_get(config)
+            age_min = _cache_age_minutes(config)
+            data = _memo_get(config) if age_min is not None and age_min < 1 else None
             if data is None:
-                data = _load_or_fetch(config, force)
+                data = _load_or_fetch(config, force=True)
                 _memo_put(config, data)
-    data = replace(data, min_refresh_minutes=min_refresh)
+    else:
+        data = _memo_get(config, allow_stale=True)
+        if data is None:
+            data = _load_cached(config)  # lectura sin candado: la escritura de la caché es atómica
+            if data is None:
+                with _FETCH_LOCK:
+                    data = _memo_get(config, allow_stale=True) or _load_or_fetch(config, force=False)
+            _memo_put(config, data)
+        if _needs_refresh(config, data) and refresh_in_background(config) and BACKGROUND_SYNC:
+            data = _memo_get(config, allow_stale=True) or data
+
+    refreshing = _bg_running() and _needs_refresh(config, data)
+    data = replace(data, min_refresh_minutes=min_refresh, refreshing=refreshing)
     return replace(data, refresh_skipped=True) if skipped else data
+
+
+# --------------------------------------------------------------------------- #
+# Descarga en segundo plano
+# --------------------------------------------------------------------------- #
+BACKGROUND_SYNC = False  # los tests lo ponen en True: la "descarga en segundo plano" corre en el mismo hilo
+_BG: dict = {"thread": None, "last_failure": None}
+_BG_LOCK = threading.Lock()
+_PERIODIC: dict = {"thread": None}
+
+
+def _needs_refresh(config: dict, data: MacroData) -> bool:
+    """Los datos están vencidos o les faltan series del catálogo."""
+    if data.fetched_at is None:
+        return True
+    max_age_h = config.get("cache", {}).get("max_age_hours", 6)
+    age_h = (datetime.now(timezone.utc) - data.fetched_at).total_seconds() / 3600
+    return age_h >= max_age_h or not set(resolve_catalog(config)) <= set(data.df.columns)
+
+
+def _bg_running() -> bool:
+    t = _BG["thread"]
+    return t is not None and t.is_alive()
+
+
+def _bg_refresh(config: dict) -> None:
+    try:
+        with _FETCH_LOCK:
+            current = _memo_get(config, allow_stale=True) or _load_cached(config)
+            if current is not None and not _needs_refresh(config, current):
+                return  # otra solicitud ya actualizó
+            data = _load_or_fetch(config, force=True)
+            _memo_put(config, data)
+        _BG["last_failure"] = datetime.now(timezone.utc) if data.source == "cache_desactualizada" else None
+    except Exception:  # noqa: BLE001
+        log.exception("Falló la descarga en segundo plano")
+        _BG["last_failure"] = datetime.now(timezone.utc)
+
+
+def refresh_in_background(config: dict) -> bool:
+    """Lanza una descarga en segundo plano si no hay otra en curso ni un fallo reciente.
+
+    Devuelve True si la lanzó.
+    """
+    with _BG_LOCK:
+        if _bg_running():
+            return False
+        last = _BG["last_failure"]
+        if last is not None and (datetime.now(timezone.utc) - last).total_seconds() / 60 < MEMO_STALE_RETRY_MINUTES:
+            return False
+        if BACKGROUND_SYNC:
+            _bg_refresh(config)
+            return True
+        t = threading.Thread(target=_bg_refresh, args=(config,), name="economiapp-refresh", daemon=True)
+        _BG["thread"] = t
+        t.start()
+        return True
+
+
+def start_periodic_refresh(interval_minutes: int = 30, config_path: str | Path = DEFAULT_CONFIG) -> None:
+    """Hilo daemon que, al arrancar y cada `interval_minutes`, carga los datos (precalienta la memoria)
+    y dispara la descarga en segundo plano si la caché venció. Idempotente."""
+    with _BG_LOCK:
+        if _PERIODIC["thread"] is not None:
+            return
+
+        def _loop() -> None:
+            time.sleep(5)
+            while True:
+                try:
+                    get_macro_data(config_path)
+                except Exception:  # noqa: BLE001
+                    log.exception("Falló el refresco periódico")
+                time.sleep(interval_minutes * 60)
+
+        t = threading.Thread(target=_loop, name="economiapp-periodic", daemon=True)
+        _PERIODIC["thread"] = t
+        t.start()
+
+
+def _load_cached(config: dict) -> MacroData | None:
+    """Arma MacroData desde la caché en disco, sin importar su antigüedad. None si no hay caché."""
+    cached = read_cache(config)
+    if not cached:
+        return None
+    raw_c, meta_c = cached
+    return MacroData(
+        _finalize(raw_c, config),
+        datetime.fromisoformat(meta_c["fetched_at"]),
+        "cache",
+        meta_c.get("series", {}),
+        daily_df=derive_daily(read_daily_cache(config)),
+        fx_quotes=meta_c.get("fx_quotes", []),
+    )
 
 
 def _load_or_fetch(config: dict, force: bool) -> MacroData:
