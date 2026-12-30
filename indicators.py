@@ -526,14 +526,20 @@ def build_precios_kpis(df: pd.DataFrame) -> list[KPI]:
             help="Tasa activa nominal anual por adelantos en cuenta corriente y préstamos personales (BCRA).",
         )
 
+    k_ipim = _cat_ipc("pre-ipim", "Precios Mayoristas (IPIM)", "IPIM_Mensual_Pct", "IPIM_Interanual_Pct",
+                      "Índice de Precios Internos al por Mayor Nivel General (INDEC).")
+    # Si el IPIM quedó más de un año detrás del IPC (discontinuado en la fuente), la tarjeta va sin dato
+    lo_ipim, lo_ipc = last_obs(df, "IPIM_Mensual_Pct"), last_obs(df, "Inflacion_Mensual_Pct") or last_obs(df, "IPC_Nivel_General")
+    ipim_vigente = not (lo_ipim and lo_ipc) or lo_ipim[0] >= lo_ipc[0] - pd.DateOffset(months=12)
+
     return [
         kpi_inflacion(df),
         _cat_ipc("pre-nucleo", "IPC Núcleo (mensual)", "IPC_Nucleo_Mensual_Pct", "IPC_Nucleo_Interanual_Pct",
                  "Inflación subyacente sin precios regulados ni estacionales (INDEC)."),
         _cat_ipc("pre-regulados", "IPC Regulados (mensual)", "IPC_Regulados_Mensual_Pct", "IPC_Regulados_Interanual_Pct",
                  "Tarifas, transporte público, combustibles y precios regulados (INDEC)."),
-        _cat_ipc("pre-ipim", "Precios Mayoristas (IPIM)", "IPIM_Mensual_Pct", "IPIM_Interanual_Pct",
-                 "Índice de Precios Internos al por Mayor Nivel General (INDEC)."),
+        k_ipim if ipim_vigente else _missing_kpi("pre-ipim", "Precios Mayoristas (IPIM)",
+                                                 "La fuente oficial no publica datos nuevos desde 2019."),
         k_rem,
         kpi_tasa_nominal(df),
         kpi_tasa_real(df),

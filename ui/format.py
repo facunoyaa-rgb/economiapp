@@ -68,11 +68,13 @@ def fmt_usd_millions(x_millions, dec: int = 0) -> str:
 
 
 def fmt_month(ts) -> str:
-    """Timestamp -> 'ago 2026'."""
+    """Timestamp -> 'ago 2026'. El mes en curso lleva "(parcial)": su promedio todavía no está cerrado."""
     if _missing(ts):
         return DASH
     ts = pd.Timestamp(ts)
-    return f"{MESES[ts.month - 1]} {ts.year}"
+    hoy = today()
+    parcial = " (parcial)" if (ts.year, ts.month) == (hoy.year, hoy.month) else ""
+    return f"{MESES[ts.month - 1]} {ts.year}{parcial}"
 
 
 def fmt_day(ts) -> str:
@@ -82,6 +84,14 @@ def fmt_day(ts) -> str:
     ts = pd.Timestamp(ts)
     return f"{ts.day:02d} {MESES[ts.month - 1]} {ts.year}"
 
+
+
+AR_TZ = timezone(timedelta(hours=-3))  # Argentina no aplica horario de verano
+
+
+def today() -> pd.Timestamp:
+    """Fecha de hoy en Argentina, sin zona horaria."""
+    return pd.Timestamp(datetime.now(AR_TZ).date())
 
 
 def fmt_month_short(ts) -> str:
@@ -108,7 +118,6 @@ def fmt_ago(dt: datetime | None, now: datetime | None = None) -> str:
     return f"hace {d} día{'s' if d != 1 else ''}"
 
 
-AR_TZ = timezone(timedelta(hours=-3))  # Argentina no aplica horario de verano
 
 
 def fmt_quote_time(iso: str | None) -> str:

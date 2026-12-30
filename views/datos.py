@@ -67,6 +67,7 @@ def _provider_summary_cards(data: MacroData) -> html.Div:
 
 def layout(data: MacroData, years: int | None = None) -> html.Div:
     rows = []
+    stale = set(data.stale_series())
     for col, st in sorted(data.series_status.items(), key=lambda kv: (meta(kv[0]).group, meta(kv[0]).label)):
         m = meta(col)
         daily = data.is_daily(col)
@@ -91,6 +92,7 @@ def layout(data: MacroData, years: int | None = None) -> html.Div:
                                          **{"data-copy": sid, "aria-label": f"Copiar el ID {sid}"})] if sid else "—"),
                     html.Td(str(st.get("frecuencia", "mensual")).capitalize()),
                     html.Td(st.get("unidad", "—")),
+                    html.Td("Atrasada", className="st st--atrasada") if col in stale else
                     html.Td(STATUS_LABELS.get(st.get("estado", ""), st.get("estado", "")),
                             className=f"st st--{st.get('estado', '')}"),
                     html.Td(fmt_int(st.get("observaciones", 0)), **{"data-sort": str(st.get("observaciones", 0))}),

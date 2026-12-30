@@ -330,7 +330,8 @@
       "id": "448.1_NIVEL_GENERAL_0_0_13_46",
       "field_title": "nivel_general",
       "csv_url": "https://infra.datos.gob.ar/catalog/sspm/dataset/448/distribution/448.1/download/indice-precios-internos-al-por-mayor.csv",
-      "descripcion": "IPIM Mayorista. Nivel General (Base Dic 2015 = 100)",
+      "descripcion": "IPIM Mayorista. Nivel General (Base Dic 2015 = 100). La fuente dejó de actualizarse en 2019.",
+      "hasta": "2019-09-01",
       "frecuencia": "mensual",
       "unidad": "Índice (Base Dic 2015 = 100)"
     },

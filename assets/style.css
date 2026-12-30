@@ -315,7 +315,7 @@ html, body {
 }
 
 .st--ok { color: var(--good); font-weight: 600; }
-.st--respaldo_csv, .st--cache { color: var(--warn); font-weight: 600; }
+.st--respaldo_csv, .st--cache, .st--atrasada { color: var(--warn); font-weight: 600; }
 .st--error { color: var(--bad); font-weight: 600; }
 
 .muted {

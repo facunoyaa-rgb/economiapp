@@ -7,6 +7,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import pipeline
+import ui.format
+from freshness import is_stale
+
 from indicators import (
     build_actividad_kpis,
     build_dinero_kpis,
@@ -556,3 +560,110 @@ def test_series_without_data_does_not_refresh_on_every_request(tmp_path, monkeyp
         data = get_macro_data()
     assert calls["n"] <= 1
     assert data.refreshing is False
+
+
+# --------------------------------------------------------------------------- #
+# Regresiones de la evaluación del 2026-12-29: datos mal mostrados
+# --------------------------------------------------------------------------- #
+def _months(start: str, values: list[float]) -> pd.Series:
+    return pd.Series(values, index=pd.date_range(start, periods=len(values), freq="MS", name="Fecha"))
+
+
+def test_eph_y_pobreza_se_expresan_en_porcentaje():
+    raw = pd.DataFrame({"Tasa_Desocupacion": _months("2026-01-01", [0.079]),
+                        "Pobreza_Personas": _months("2026-01-01", [0.323])})
+    df = derive(raw, [])
+    assert df["Tasa_Desocupacion"].iloc[0] == pytest.approx(7.9)
+    assert df["Pobreza_Personas"].iloc[0] == pytest.approx(32.3)
+
+
+def _semestral_fetch(monkeypatch, csv):
+    """La API fecha cada semestre un semestre después que el CSV oficial."""
+    sid = "pob"
+    api = pd.DataFrame({sid: [0.282, 0.323]}, index=pd.to_datetime(["2026-01-01", "2026-07-01"]))
+    monkeypatch.setattr(pipeline, "_fetch_api_batch", lambda *a, **k: (api, {}))
+    monkeypatch.setattr(pipeline, "_fetch_csv_distribution", csv)
+    meta = {"Pobreza_Personas": {"id": sid, "csv_url": "u", "field_title": "f", "frecuencia": "semestral"}}
+    return pipeline._fetch_datos_gob_ar(meta, "base", 1, 1)
+
+
+def test_series_semestrales_usan_las_fechas_del_csv(monkeypatch):
+    csv = pd.Series([0.282, 0.323], index=pd.to_datetime(["2025-07-01", "2026-01-01"]))
+    series, status = _semestral_fetch(monkeypatch, lambda *a, **k: csv)
+    assert list(series["Pobreza_Personas"].index) == list(csv.index)
+    assert status["Pobreza_Personas"]["estado"] == "ok"
+
+
+def test_semestral_sin_csv_no_usa_las_fechas_corridas_de_la_api(monkeypatch):
+    def falla(*a, **k):
+        raise OSError("sin CSV")
+
+    series, status = _semestral_fetch(monkeypatch, falla)
+    assert "Pobreza_Personas" not in series
+    assert status["Pobreza_Personas"]["estado"] == "error"
+
+
+def test_ipim_descarta_el_dato_roto_de_la_fuente():
+    config = load_config()
+    raw = pd.DataFrame({"IPIM_Nivel_General": _months("2019-08-01", [372.8, 388.3, 4958.05]),
+                        "IPC_Nivel_General": _months("2019-08-01", [1.0, 1.0, 1.0])})
+    df = pipeline._finalize(raw, config)
+    assert df["IPIM_Nivel_General"].max() < 400
+    assert df["IPIM_Mensual_Pct"].max() < 10
+
+
+def test_tarjeta_ipim_no_muestra_un_valor_viejo():
+    raw = pd.DataFrame({"IPIM_Nivel_General": _months("2019-08-01", [372.8, 388.3]),
+                        "IPC_Nivel_General": _months("2019-08-01", [1.0] * 30)[-1:]})
+    raw = raw.combine_first(pd.DataFrame({"IPC_Nivel_General": _months("2019-08-01", [1.0] * 30)}))
+    cards = {k.key: k for k in build_precios_kpis(derive(raw, []).reset_index())}
+    assert cards["pre-ipim"].value == "Sin datos"
+
+
+@pytest.mark.parametrize("last,frecuencia,stale", [
+    ("2026-10-01", "mensual", False),
+    ("2025-02-01", "mensual", True),
+    ("2026-07-01", "trimestral", False),
+    ("2026-01-01", "trimestral", True),
+    ("2026-01-01", "semestral", False),
+    ("2025-01-01", "semestral", True),
+    ("2026-12-28", "diaria", False),
+    ("2026-10-16", "diaria", True),
+    ("2027-01-15", "diaria", False),
+    (None, "mensual", True),
+])
+def test_antiguedad_segun_frecuencia(last, frecuencia, stale):
+    assert is_stale(last and pd.Timestamp(last), frecuencia, pd.Timestamp("2026-12-29")) is stale
+
+
+def _data_con_serie_atrasada():
+    df = pd.DataFrame({"Fecha": pd.to_datetime(["2025-02-01", "2026-11-01"]),
+                       "Canasta_Basica_Total": [1.0, np.nan], "IPC_Nivel_General": [1.0, 2.0]})
+    status = {c: {"estado": "ok", "frecuencia": "mensual", "observaciones": 1}
+              for c in ("Canasta_Basica_Total", "IPC_Nivel_General")}
+    return pipeline.MacroData(df, datetime.now(timezone.utc), "api", status)
+
+
+def test_cabecera_y_catalogo_avisan_series_atrasadas(monkeypatch):
+    import app as web
+
+    monkeypatch.setattr(ui.format, "today", lambda: pd.Timestamp("2026-12-29"))
+    data = _data_con_serie_atrasada()
+    assert data.stale_series() == ["Canasta_Basica_Total"]
+    assert "1/2 series al día" in str(web.status_view(data))
+    assert "Atrasada" in str(datos.layout(data))
+
+
+def test_el_mes_en_curso_se_marca_como_parcial(monkeypatch):
+    monkeypatch.setattr(ui.format, "today", lambda: pd.Timestamp("2026-12-29"))
+    assert fmt_month(pd.Timestamp("2026-12-01")) == "dic 2026 (parcial)"
+    assert fmt_month(pd.Timestamp("2026-11-01")) == "nov 2026"
+    assert fmt_month(pd.Timestamp("2027-01-01")) == "ene 2027"
+
+
+def test_serie_diaria_guardada_solo_por_mes_no_figura_atrasada(monkeypatch):
+    monkeypatch.setattr(ui.format, "today", lambda: pd.Timestamp("2026-12-29"))
+    df = pd.DataFrame({"Fecha": pd.to_datetime(["2026-12-01"]), "Circulacion_Monetaria": [1.0]})
+    status = {"Circulacion_Monetaria": {"estado": "ok", "frecuencia": "diaria", "ultimo_dato": "2026-12"}}
+    data = pipeline.MacroData(df, datetime.now(timezone.utc), "api", status)
+    assert data.stale_series() == []

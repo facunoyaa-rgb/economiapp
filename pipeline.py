@@ -32,6 +32,9 @@ from bs4 import BeautifulSoup
 import pandas as pd
 import requests
 
+import ui.format
+from freshness import is_stale
+
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 warnings.filterwarnings("ignore", message=".*xlrd engine is deprecated.*")
 
@@ -89,6 +92,7 @@ def resolve_catalog(config: dict) -> dict[str, dict]:
             "descripcion": node.get("descripcion", ""),
             "frecuencia": node.get("frecuencia", "mensual"),
             "unidad": node.get("unidad", ""),
+            "hasta": node.get("hasta"),
             "fuente": node.get("fuente", root.get("fuente", "")),
         }
     return catalog
@@ -233,6 +237,16 @@ def _fetch_datos_gob_ar(
         info = urls.get(meta["id"], {})
         url = meta.get("csv_url") or info.get("url")
         field_title = meta.get("field_title") or info.get("field_title")
+
+        # La API fecha los semestres un período después que el CSV oficial: solo sirven las fechas del CSV.
+        if meta.get("frecuencia") == "semestral":
+            try:
+                series[col] = _fetch_csv_distribution(url, timeout, retries, field_title, csv_cache)
+                status[col] = {"estado": OK}
+            except Exception as e:  # noqa: BLE001
+                status[col] = {"estado": ERROR, "detalle": f"CSV semestral falló: {str(e)[:150]}"}
+                series.pop(col, None)
+            continue
 
         need_csv = (not s.notna().any()) or (
             bool(meta.get("csv_url")) and bool(field_title) and int(s.dropna().size) < 150
@@ -645,6 +659,11 @@ def derive(raw: pd.DataFrame, deflate_cols: list[str]) -> pd.DataFrame:
     idx = pd.date_range(raw.index.min(), raw.index.max(), freq="MS", name="Fecha")
     df = raw.reindex(idx).copy()
 
+    # La EPH y la pobreza vienen como fracción (0,079 = 7,9%)
+    for col in ["Tasa_Desocupacion", "Tasa_Empleo", "Tasa_Actividad", "Pobreza_Personas", "Pobreza_Hogares"]:
+        if col in df:
+            df[col] = df[col] * 100
+
     # Forward-fill acotado (hasta 2 meses) para series trimestrales/semestrales (EPH)
     for q_col in ["Tasa_Desocupacion", "Tasa_Empleo", "Tasa_Actividad"]:
         if q_col in df:
@@ -828,6 +847,25 @@ class MacroData:
     def is_daily(self, col: str) -> bool:
         return (self.series_status.get(col) or {}).get("frecuencia") == "diaria"
 
+    def stale_series(self) -> list[str]:
+        """Series que se descargaron bien pero cuyo último dato quedó viejo."""
+        today = ui.format.today()
+        stale = []
+        for col, st in self.series_status.items():
+            if st["estado"] == ERROR:
+                continue
+            # Para las no diarias, el dato crudo: el panel mensual rellena la EPH y la pobreza hacia adelante
+            frecuencia, raw_last = st.get("frecuencia", "mensual"), st.get("ultimo_dato")
+            if self.is_daily(col) and col in self.daily_df:
+                last = self.last_date(col)
+            else:
+                # Algunas series diarias se guardan solo por mes: se miden como mensuales
+                frecuencia = "mensual" if frecuencia == "diaria" else frecuencia
+                last = pd.Timestamp(raw_last) if raw_last else self.last_date(col)
+            if is_stale(last, frecuencia, today):
+                stale.append(col)
+        return stale
+
     def last_date(self, col: str) -> pd.Timestamp | None:
         """Fecha del último dato: el día exacto para las series diarias, el mes para las demás."""
         for df in ((self.daily_df, self.df) if self.is_daily(col) else (self.df,)):
@@ -851,7 +889,17 @@ def _annotate_status(raw: pd.DataFrame, status: dict[str, dict], catalog: dict) 
     return status
 
 
+def _trim_discontinued(raw: pd.DataFrame, catalog: dict) -> pd.DataFrame:
+    """Descarta lo que las series discontinuadas (`hasta` en config.json) traigan después de esa fecha."""
+    raw = raw.copy()
+    for col, meta in catalog.items():
+        if meta.get("hasta") and col in raw:
+            raw.loc[raw.index > pd.Timestamp(meta["hasta"]), col] = float("nan")
+    return raw
+
+
 def _finalize(raw: pd.DataFrame, config: dict) -> pd.DataFrame:
+    raw = _trim_discontinued(raw, resolve_catalog(config))
     df = derive(raw, config.get("deflactar", []))
     return df.reset_index()
 
@@ -1104,7 +1152,7 @@ def _load_or_fetch(config: dict, force: bool) -> MacroData:
         if not fx_quotes and meta_c.get("fx_quotes"):
             fx_quotes = meta_c["fx_quotes"]
 
-    raw = raw.sort_index()
+    raw = _trim_discontinued(raw.sort_index(), catalog)
     status = _annotate_status(raw, status, catalog)
     fetched_at = datetime.now(timezone.utc)
     write_cache(

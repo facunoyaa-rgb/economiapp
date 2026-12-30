@@ -320,7 +320,8 @@ def _last_date_text(data: MacroData, col: str) -> str:
 def status_view(data: MacroData) -> html.Details:
     n_ok, n_tot = data.n_ok, data.n_total
     not_ok = {c: s for c, s in data.series_status.items() if s["estado"] != "ok"}
-    level = "bad" if data.source == "cache_desactualizada" or n_ok < n_tot else ("warn" if not_ok else "good")
+    stale = data.stale_series()
+    level = "bad" if data.source == "cache_desactualizada" or n_ok < n_tot else ("warn" if not_ok or stale else "good")
     by_state: dict[str, int] = {}
     for s in not_ok.values():
         by_state[s["estado"]] = by_state.get(s["estado"], 0) + 1
@@ -328,20 +329,25 @@ def status_view(data: MacroData) -> html.Details:
     state_txt = ", ".join(
         f"{n} {'serie' if n == 1 else 'series'} {state_phrase.get(e, e)}" for e, n in by_state.items()
     )
+    if stale:
+        stale_txt = f"{len(stale)} {'serie atrasada' if len(stale) == 1 else 'series atrasadas'}"
+        state_txt = ", ".join(filter(None, [state_txt, stale_txt]))
     rows = [
         html.Tr([
             html.Td(col.replace("_", " ")),
+            html.Td("Atrasada", className="st st--atrasada") if col in stale else
             html.Td(STATUS_LABEL.get(s["estado"], s["estado"]), className=f"st st--{s['estado']}"),
             html.Td(_last_date_text(data, col)),
         ], title=s.get("detalle") or s.get("descripcion", ""))
         # primero las series con problemas
-        for col, s in sorted(data.series_status.items(), key=lambda kv: kv[1]["estado"] == "ok")
+        for col, s in sorted(data.series_status.items(),
+                             key=lambda kv: kv[1]["estado"] == "ok" and kv[0] not in stale)
     ]
     return html.Details(
         [
             html.Summary(
                 [html.Span(className=f"dot dot--{level}", **{"aria-hidden": "true"}),
-                 html.Span(f"{n_ok}/{n_tot} series"),
+                 html.Span(f"{n_ok - len(stale)}/{n_tot} series al día"),
                  html.Span(f" · descarga {fmt_ago(data.fetched_at)}", className="muted"),
                  html.Span(" · actualizando…", className="muted") if data.refreshing else None],
                 title=state_txt or "Todas las series se descargaron correctamente",
