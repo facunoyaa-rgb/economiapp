@@ -32,7 +32,7 @@ def fig_exportaciones_rubros_y_energia(df: pd.DataFrame) -> go.Figure | None:
     if "Balanza_Energetica" in d and d["Balanza_Energetica"].notna().any():
         fig.add_scatter(
             x=d["Fecha"], y=d["Balanza_Energetica"], name="Saldo Comercial Energético",
-            mode="lines", line=dict(color="#ffffff", width=2.3), hovertemplate="US$ %{y:,.0f} M",
+            mode="lines", line=dict(color=COLORS["text"], width=2.3), hovertemplate="US$ %{y:,.0f} M",
         )
     fig.update_layout(barmode="stack")
     fig.update_yaxes(title_text="Millones de USD")
@@ -112,7 +112,7 @@ def fig_tc_real_y_brecha(df: pd.DataFrame) -> go.Figure | None:
     fig.update_layout(
         yaxis=dict(title=dict(text=f"$ de {real_base_month(df)} por USD")),
         yaxis2=dict(
-            title=dict(text="Brecha (%)", font=dict(color=COLORS["muted"], size=11)),
+            title=dict(text="Brecha (%)", font=dict(color=COLORS["muted"], size=12)),
             overlaying="y", side="right", showgrid=False, ticksuffix="%",
             tickfont=dict(color=COLORS["muted"]),
         ),

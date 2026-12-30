@@ -1,7 +1,11 @@
 """Tests unitarios para formateo, cálculo de indicadores, Fisher, pipeline multi-fuente y vistas."""
 from __future__ import annotations
 
+import re
+import shutil
+import subprocess
 from datetime import datetime, timezone
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -405,14 +409,18 @@ def test_dual_axis_takes_series_color():
     from ui.components import color_dual_axes
 
     fig = go.Figure()
-    fig.add_scatter(x=[1, 2], y=[1, 2], line=dict(color="#111111"))
-    fig.add_scatter(x=[1, 2], y=[3, 4], line=dict(color="#222222"), yaxis="y2")
+    fig.add_scatter(x=[1, 2], y=[1, 2], line=dict(color="#f1c21b"))
+    fig.add_scatter(x=[1, 2], y=[3, 4], line=dict(color="#33b1ff"), yaxis="y2")
     fig.update_layout(yaxis2=dict(overlaying="y", side="right"))
     color_dual_axes(fig)
-    assert fig.layout.yaxis.tickfont.color == "#111111"
-    assert fig.layout.yaxis2.tickfont.color == "#222222"
-    assert fig.layout.yaxis2.title.font.color == "#222222"
+    assert fig.layout.yaxis.tickfont.color == "#f1c21b"
+    assert fig.layout.yaxis2.tickfont.color == "#33b1ff"
+    assert fig.layout.yaxis2.title.font.color == "#33b1ff"
     assert fig.layout.yaxis2.tickmode == "auto" and fig.layout.yaxis2.showgrid is False
+
+
+def _rgba(h, a):
+    return f"rgba({int(h[1:3], 16)}, {int(h[3:5], 16)}, {int(h[5:7], 16)}, {a})"
 
 
 def test_light_theme_recolors_figure():
@@ -421,7 +429,7 @@ def test_light_theme_recolors_figure():
 
     fig = go.Figure()
     fig.add_scatter(x=[1, 2], y=[1, 2], line=dict(color=SERIES[1]), fill="tozeroy",
-                    fillcolor="rgba(255, 123, 114, 0.08)")
+                    fillcolor=_rgba(COLORS["bad"], 0.08))
     fig.update_layout(yaxis=dict(tickfont=dict(color=COLORS["muted"])))
     set_theme("dark")
     assert themed_figure(fig) is fig
@@ -429,7 +437,7 @@ def test_light_theme_recolors_figure():
     try:
         d = themed_figure(fig)
         assert d["data"][0]["line"]["color"] == LIGHT_SERIES[1]
-        assert d["data"][0]["fillcolor"] == "rgba(209, 69, 59, 0.08)"
+        assert d["data"][0]["fillcolor"] == _rgba(LIGHT_COLORS["bad"], 0.08)
         assert d["layout"]["yaxis"]["tickfont"]["color"] == LIGHT_COLORS["muted"]
         assert d["layout"]["template"]["layout"]["font"]["color"] == LIGHT_COLORS["text"]
     finally:
@@ -670,6 +678,60 @@ def test_serie_diaria_guardada_solo_por_mes_no_figura_atrasada(monkeypatch):
     assert data.stale_series() == []
 
 
+def test_css_variables_match_theme():
+    from ui.theme import COLORS, LIGHT_COLORS
+    css = (Path(__file__).parents[1] / "assets" / "style.css").read_text(encoding="utf-8")
+    names = {"bg": "bg", "surface": "surface", "surface_2": "surface-2", "border": "border",
+             "border_strong": "border-strong", "text": "text", "muted": "muted", "accent": "accent",
+             "link": "link", "good": "good", "bad": "bad", "warn": "warn"}
+    for selector, palette in ((":root {", COLORS), (':root[data-theme="light"] {', LIGHT_COLORS)):
+        block = css.split(selector, 1)[1].split("\n}", 1)[0]
+        for key, var in names.items():
+            assert f"--{var}: {palette[key]};" in block, (selector, var)
+
+
+def test_dark_to_light_has_no_conflicts():
+    from ui.theme import COLORS, LIGHT_COLORS, SERIES, LIGHT_SERIES, DARK_TO_LIGHT
+    pairs = list(zip(SERIES, LIGHT_SERIES)) + [(COLORS[k], LIGHT_COLORS[k]) for k in COLORS if k != "surface_2"]
+    for dark, light in pairs:
+        assert DARK_TO_LIGHT[dark] == light, dark
+
+
+def test_alpha():
+    from ui.theme import alpha
+    assert alpha("#4589ff", 0.12) == "rgba(69, 137, 255, 0.12)"
+
+
+def test_no_hardcoded_colors_outside_theme():
+    root = Path(__file__).parents[1]
+    files = [root / "app.py", *(root / "views").glob("*.py"), *(root / "ui").glob("*.py")]
+    pat = re.compile(r"#[0-9a-fA-F]{6}\b|rgba?\(\s*\d")
+    bad = [f.name for f in files if f.name != "theme.py" and pat.search(f.read_text(encoding="utf-8"))]
+    assert bad == []
+
+
+def test_png_export_palette_matches_theme():
+    from ui.theme import LIGHT_SERIES, DARK_TO_LIGHT
+    js = (Path(__file__).parents[1] / "assets" / "ui.js").read_text(encoding="utf-8")
+    colorway = js.split("var COLORWAY = [", 1)[1].split("]", 1)[0]
+    assert re.findall(r"#[0-9a-f]{6}", colorway) == LIGHT_SERIES
+    block = js.split("var DARK_TO_LIGHT = {", 1)[1].split("};", 1)[0]
+    assert dict(re.findall(r'"(#[0-9a-f]{6})": "(#[0-9a-f]{6})"', block)) == DARK_TO_LIGHT
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="requiere node")
+def test_png_export_keeps_colors_of_a_light_figure():
+    # En el tema claro #161616 es texto (línea de total), no el fondo oscuro: no se traduce
+    js = (Path(__file__).parents[1] / "assets" / "ui.js").read_text(encoding="utf-8")
+    start = js.index("var DARK_TO_LIGHT = {")
+    code = js[start:js.index("function slug(", start)]
+    script = ("var theme; var document = { documentElement: { getAttribute: function () { return theme; } } };\n"
+              + code + 'theme = "light"; var a = lightColor("#161616");\n'
+              'theme = null; console.log(a + " " + lightColor("#f4f4f4"));')
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout.strip()
+    assert out == "#161616 #161616"
+
+
 # --------------------------------------------------------------------------- #
 # Tabla del Resumen
 # --------------------------------------------------------------------------- #
@@ -730,3 +792,72 @@ def test_resumen_muestra_la_tabla_con_enlaces_al_explorador_y_meses_base(monkeyp
     assert "?s=EMAE_Desestacionalizado#explorador" in html_
     assert all(m in html_ for m in ("dic 2023", "dic 2024", "dic 2025"))
     assert "kpi-card" not in html_
+
+
+# --------------------------------------------------------------------------- #
+# Legibilidad (revisión final)
+# --------------------------------------------------------------------------- #
+def _css() -> str:
+    return (Path(__file__).parents[1] / "assets" / "style.css").read_text(encoding="utf-8")
+
+
+def _ratio(a: str, b: str) -> float:
+    def lum(h):
+        c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        c = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_selected_controls_are_readable_in_dark():
+    from ui.theme import COLORS
+    css = _css()
+    assert "--Dash-Fill-Interactive-Strong: var(--link);" in css
+    checked = css.split('.segmented label:has(input[type="radio"]:checked) {', 1)[1].split("}", 1)[0]
+    assert "color: var(--link);" in checked
+    assert _ratio(COLORS["link"], COLORS["surface_2"]) >= 4.5
+
+
+def test_selected_segment_has_a_visible_fill_in_light():
+    rule = ':root[data-theme="light"] .segmented label:has(input[type="radio"]:checked) {'
+    assert rule in _css()
+    body = _css().split(rule, 1)[1].split("}", 1)[0]
+    assert "background: var(--surface);" in body and "var(--border-strong)" in body
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_dual_axes_are_tinted_only_with_colors_readable_as_text(theme):
+    import plotly.graph_objects as go
+    from ui.components import color_dual_axes
+    from ui.theme import COLORS, LIGHT_COLORS, SERIES, color, set_theme
+
+    surface = (COLORS if theme == "dark" else LIGHT_COLORS)["surface"]
+    set_theme(theme)
+    try:
+        for c in SERIES:
+            fig = go.Figure()
+            fig.add_scatter(x=[1], y=[1], line=dict(color=c))
+            fig.add_scatter(x=[1], y=[1], line=dict(color=c), yaxis="y2")
+            fig.update_layout(yaxis2=dict(overlaying="y", side="right"))
+            color_dual_axes(fig)
+            expected = c if _ratio(color(c), surface) >= 4.5 else None
+            assert fig.layout.yaxis.tickfont.color == expected, c
+    finally:
+        set_theme("dark")
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="requiere node")
+def test_png_export_translates_transparent_fills():
+    js = (Path(__file__).parents[1] / "assets" / "ui.js").read_text(encoding="utf-8")
+    start = js.index("var DARK_TO_LIGHT = {")
+    code = js[start:js.index("function slug(", start)]
+    script = ("var document = { documentElement: { getAttribute: function () { return null; } } };\n"
+              + code + 'console.log(lightColor("rgba(255, 126, 182, 0.08)"));')
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout.strip()
+    assert out == "rgba(159, 24, 83, 0.08)"
+    assert "c.fillcolor = lightColor(c.fillcolor)" in js
+
+
+def test_loading_dots_stay_round():
+    assert '[class*="dash-"]:not([class*="dash-dot-spinner"]) {' in _css()

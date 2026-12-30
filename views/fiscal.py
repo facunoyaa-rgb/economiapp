@@ -9,7 +9,7 @@ from indicators import build_fiscal_kpis, real_base_month
 from pipeline import MacroData
 from ui.charts import chart_or_empty, trim, window
 from ui.components import kpi_grid
-from ui.theme import COLORS, SERIES
+from ui.theme import COLORS, SERIES, alpha
 
 
 def fig_ingresos_vs_gasto_real(df: pd.DataFrame) -> go.Figure | None:
@@ -67,7 +67,7 @@ def fig_resultado_fiscal_12m_real(df: pd.DataFrame) -> go.Figure | None:
             x=d["Fecha"], y=d["Resultado_Primario_Real_12m"],
             name="Resultado Primario Real (acum. 12m)", mode="lines",
             line=dict(color=SERIES[2], width=2.4),
-            fill="tozeroy", fillcolor="rgba(63, 185, 80, 0.12)",
+            fill="tozeroy", fillcolor=alpha(SERIES[2], 0.12),
             hovertemplate="$ %{y:,.0f} M",
         )
     if "Resultado_Financiero_Real_12m" in d and d["Resultado_Financiero_Real_12m"].notna().any():
@@ -102,7 +102,7 @@ def fig_recaudacion_tributaria_real(df: pd.DataFrame) -> go.Figure | None:
     if "Recaudacion_Total_Real" in d and d["Recaudacion_Total_Real"].notna().any():
         fig.add_scatter(
             x=d["Fecha"], y=d["Recaudacion_Total_Real"], name="Recaudación Total Real",
-            mode="lines", line=dict(color="#ffffff", width=2.1), hovertemplate="$ %{y:,.0f} M",
+            mode="lines", line=dict(color=COLORS["text"], width=2.1), hovertemplate="$ %{y:,.0f} M",
         )
     fig.update_layout(barmode="stack")
     fig.update_yaxes(title_text=f"Millones de $ de {real_base_month(df)}")

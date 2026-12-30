@@ -95,7 +95,7 @@ def fig_reservas_y_riesgo(df: pd.DataFrame) -> go.Figure | None:
     fig.update_layout(
         yaxis=dict(title=dict(text="Reservas (USD M)")),
         yaxis2=dict(
-            title=dict(text="Riesgo País (pb)", font=dict(color=COLORS["muted"], size=11)),
+            title=dict(text="Riesgo País (pb)", font=dict(color=COLORS["muted"], size=12)),
             overlaying="y", side="right", showgrid=False, tickfont=dict(color=COLORS["muted"]),
         ),
     )
@@ -215,7 +215,7 @@ def layout(data: MacroData, years: int | None) -> html.Div:
                 className="summary-controls", role="group", **{"aria-labelledby": "summary-base-label"},
             ),
             html.Div(summary_tables(data, bases[-1]), id="summary-tables", className="summary-tables"),
-            html.P("Azul: movimiento favorable. Ladrillo: adverso. Gris: sin juicio.", className="section-hint"),
+            html.P("Azul: movimiento favorable. Rojo: adverso. Gris: sin juicio.", className="section-hint"),
             html.Div(
                 [
                     card(insight_list(build_insights(df)), "Lectura rápida",

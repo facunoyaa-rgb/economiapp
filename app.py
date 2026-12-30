@@ -15,7 +15,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 import ui.theme  # noqa: F401  (registra el template de Plotly)
 from pipeline import CSV_FALLBACK, ERROR, FROM_CACHE, MacroData, get_macro_data, start_periodic_refresh
 from ui.format import fmt_ago, fmt_day, fmt_month
-from ui.theme import set_theme
+from ui.theme import COLORS, set_theme
 from views import actividad, alta_frecuencia, datos, dinero, explorador, externo, fiscal, precios, resumen
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -32,7 +32,7 @@ app = Dash(
     title=APP_NAME,
     update_title=None,
     external_stylesheets=[
-        "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap",
+        "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap",
     ],
     external_scripts=["https://cdn.plot.ly/plotly-locale-es-latest.js"],
     suppress_callback_exceptions=True,
@@ -52,7 +52,7 @@ app.index_string = f"""<!DOCTYPE html>
         {{%metas%}}
         <title>{{%title%}}</title>
         <meta name="description" content="{APP_DESCRIPTION}">
-        <meta name="theme-color" content="#0e1117">
+        <meta name="theme-color" content="{COLORS['bg']}">
         <script>
             // Tema guardado (dcc.Store "theme" en localStorage), aplicado antes de pintar para evitar el parpadeo
             try {{ if (JSON.parse(localStorage.getItem("theme")) === "light") document.documentElement.dataset.theme = "light"; }} catch (e) {{}}
@@ -200,7 +200,7 @@ app.layout = html.Div(
         html.Main(
             [
                 nav(),
-                dcc.Loading(html.Div(id="tab-content"), type="dot", color="#6ea8fe", delay_show=300,
+                dcc.Loading(html.Div(id="tab-content"), type="dot", color=COLORS["accent"], delay_show=300,
                             parent_className="loading-wrap"),
             ],
             className="main",

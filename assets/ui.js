@@ -37,18 +37,29 @@
   // ------------------------------------------------------------------------
   // Exportación por gráfico: CSV con los datos y PNG con fondo claro
   // ------------------------------------------------------------------------
-  var LIGHT = { bg: "#ffffff", text: "#1f2633", muted: "#4b5565", grid: "#e3e7ee", border: "#b8c0cc" };
-  var COLORWAY = ["#2f6fd6", "#c98a00", "#2e9e48", "#d1453b", "#8a5cc7", "#1f8fb8", "#d9731f"];
+  var LIGHT = { bg: "#ffffff", text: "#161616", muted: "#525252", grid: "#e0e0e0", border: "#8d8d8d" };
+  var COLORWAY = ["#6929c4", "#1192e8", "#005d5d", "#9f1853", "#fa4d56", "#520408", "#198038"];
   // Paleta oscura del tablero (ui/theme.py) -> equivalente legible sobre blanco
   var DARK_TO_LIGHT = {
-    "#6ea8fe": "#2f6fd6", "#f2c14e": "#c98a00", "#56d364": "#2e9e48", "#ff7b72": "#d1453b",
-    "#d2a8ff": "#8a5cc7", "#79c0ff": "#1f8fb8", "#ffa657": "#d9731f",
-    "#3fb950": "#2e9e48", "#f85149": "#d1453b", "#8b94a5": "#6b7280", "#2a303c": "#b8c0cc",
-    "#ffffff": "#1f2633", "#e6e9ef": "#1f2633",
+    "#8a3ffc": "#6929c4", "#33b1ff": "#1192e8", "#007d79": "#005d5d", "#ff7eb6": "#9f1853",
+    "#fa4d56": "#fa4d56", "#fff1f1": "#520408", "#6fdc8c": "#198038", "#161616": "#f4f4f4",
+    "#262626": "#ffffff", "#393939": "#e0e0e0", "#6f6f6f": "#8d8d8d", "#f4f4f4": "#161616",
+    "#c6c6c6": "#525252", "#4589ff": "#0f62fe", "#78a9ff": "#0f62fe", "#42be65": "#198038",
+    "#ff8389": "#da1e28", "#f1c21b": "#8e6a00", "#ffffff": "#161616",
   };
   function lightColor(c) {
     if (Array.isArray(c)) return c.map(lightColor);
-    return typeof c === "string" && DARK_TO_LIGHT[c.toLowerCase()] ? DARK_TO_LIGHT[c.toLowerCase()] : c;
+    // En el tema claro la figura ya viene traducida (#161616 es ahí el texto, no el fondo oscuro)
+    if (document.documentElement.getAttribute("data-theme") === "light") return c;
+    if (typeof c !== "string") return c;
+    // rellenos con transparencia: se traduce el color base y se conserva la opacidad
+    var m = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(c);
+    if (!m) return DARK_TO_LIGHT[c.toLowerCase()] || c;
+    var base = "#" + [m[1], m[2], m[3]].map(function (n) { return Number(n).toString(16).padStart(2, "0"); }).join("");
+    var to = DARK_TO_LIGHT[base];
+    if (!to) return c;
+    var rgb = [1, 3, 5].map(function (i) { return parseInt(to.slice(i, i + 2), 16); });
+    return "rgba(" + rgb.join(", ") + ", " + m[4] + ")";
   }
 
   function slug(text) {
@@ -133,7 +144,7 @@
     L.plot_bgcolor = LIGHT.bg;
     L.separators = ",.";
     L.colorway = COLORWAY;
-    L.font = { family: "Inter, 'Segoe UI', Roboto, Arial, sans-serif", size: 13, color: LIGHT.text };
+    L.font = { family: "'IBM Plex Sans', 'Segoe UI', Roboto, Arial, sans-serif", size: 14, color: LIGHT.text };
     L.legend = Object.assign({}, L.legend || {}, {
       font: { color: LIGHT.text, size: 12 }, bgcolor: "rgba(0,0,0,0)",
       orientation: "h", yanchor: "bottom", y: 1.02, xanchor: "left", x: 0,
@@ -154,7 +165,7 @@
     });
     if (!L.xaxis) L.xaxis = {};
     if (!L.yaxis) L.yaxis = { gridcolor: LIGHT.grid, tickfont: { color: LIGHT.muted }, automargin: true };
-    L.title = { text: "<b>" + parts.title + "</b>", x: 0.01, xanchor: "left", y: 0.97, font: { size: 17, color: LIGHT.text } };
+    L.title = { text: "<b>" + parts.title + "</b>", x: 0.01, xanchor: "left", y: 0.97, font: { size: 16, color: LIGHT.text } };
     L.margin = { l: 60, r: 40, t: 110, b: 110 };
     // Fuente al pie, en píxeles desde el borde inferior del área de trazado (debajo de las fechas del eje)
     L.annotations = (L.annotations || []).concat([{
@@ -172,6 +183,7 @@
       var c = JSON.parse(JSON.stringify(t));
       if (c.line && c.line.color) c.line.color = lightColor(c.line.color);
       if (c.marker && c.marker.color) c.marker.color = lightColor(c.marker.color);
+      if (c.fillcolor) c.fillcolor = lightColor(c.fillcolor);
       c.textfont = Object.assign({}, c.textfont || {}, { color: LIGHT.text });
       return c;
     });

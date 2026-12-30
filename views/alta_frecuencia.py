@@ -10,7 +10,7 @@ from pipeline import MacroData
 from ui.charts import chart_or_empty as _chart_or_empty_base, trim, window
 from ui.components import kpi_grid
 from ui.format import fmt_day, fmt_num, fmt_pct, fmt_quote_time
-from ui.theme import COLORS, SERIES
+from ui.theme import COLORS, SERIES, alpha
 
 
 def chart_or_empty(*args, **kwargs):
@@ -84,13 +84,13 @@ def fig_dolares_y_brecha(df: pd.DataFrame) -> go.Figure | None:
         fig.add_scatter(
             x=d["Fecha"], y=d["Brecha_Cambiaria_Pct"], name="Brecha Blue/Mayorista (%, eje der.)",
             mode="lines", line=dict(color=SERIES[3], width=1.4),
-            fill="tozeroy", fillcolor="rgba(255, 123, 114, 0.08)",
+            fill="tozeroy", fillcolor=alpha(SERIES[3], 0.08),
             yaxis="y2", hovertemplate="%{y:.1f}%",
         )
     fig.update_layout(
         yaxis=dict(title=dict(text="ARS por USD")),
         yaxis2=dict(
-            title=dict(text="Brecha (%)", font=dict(color=COLORS["muted"], size=11)),
+            title=dict(text="Brecha (%)", font=dict(color=COLORS["muted"], size=12)),
             overlaying="y", side="right", showgrid=False, ticksuffix="%",
             tickfont=dict(color=COLORS["muted"]),
         ),
@@ -116,7 +116,7 @@ def fig_riesgo_y_reservas_diario(df: pd.DataFrame) -> go.Figure | None:
     fig.update_layout(
         yaxis=dict(title=dict(text="Reservas (USD M)")),
         yaxis2=dict(
-            title=dict(text="Riesgo País (pb)", font=dict(color=COLORS["muted"], size=11)),
+            title=dict(text="Riesgo País (pb)", font=dict(color=COLORS["muted"], size=12)),
             overlaying="y", side="right", showgrid=False, tickfont=dict(color=COLORS["muted"]),
         ),
     )
