@@ -1,16 +1,17 @@
-"""Pestaña Resumen: KPIs, lectura rápida y gráficos de coyuntura."""
+"""Pestaña Resumen: tabla de indicadores, lectura rápida y gráficos de coyuntura."""
 from __future__ import annotations
 
 import pandas as pd
 import plotly.graph_objects as go
-from dash import html
+from dash import Input, Output, State, callback, dcc, html
 
-from indicators import build_insights, build_kpis, real_base_month
-from pipeline import MacroData
+import ui.format
+from indicators import SummaryRow, build_insights, build_summary, real_base_month
+from pipeline import MacroData, get_macro_data
 from ui.charts import chart_or_empty, trim, window
-from ui.components import card, insight_list, kpi_grid
-from ui.format import fmt_month
-from ui.theme import COLORS, SERIES
+from ui.components import card, insight_list, sparkline_svg
+from ui.format import DASH, fmt_month
+from ui.theme import COLORS, SERIES, set_theme
 
 HOVER_PCT = "%{y:.2f}%"
 
@@ -126,6 +127,57 @@ def fig_resultado_fiscal(df: pd.DataFrame) -> go.Figure | None:
 
 
 # --------------------------------------------------------------------------- #
+# Tabla de indicadores
+# --------------------------------------------------------------------------- #
+def _base_months() -> list[pd.Timestamp]:
+    """Diciembre de los tres últimos años cerrados."""
+    year = ui.format.today().year
+    return [pd.Timestamp(year - n, 12, 1) for n in (3, 2, 1)]
+
+
+def _summary_tr(r: SummaryRow) -> html.Tr:
+    spark = sparkline_svg(r.spark, width=96, height=24)
+    return html.Tr([
+        html.Th(dcc.Link(r.name, href=f"?s={r.col}#explorador"), scope="row"),
+        html.Td(r.value, className="num summary-value"),
+        html.Td(r.period, className="muted"),
+        html.Td(r.prev.text, className=f"num tone--{r.prev.sentiment}"),
+        html.Td(r.yoy.text, className=f"num tone--{r.yoy.sentiment}"),
+        html.Td(r.base, className="num muted"),
+        html.Td(html.Img(src=spark, alt="") if spark else DASH),
+        html.Td(r.status, className="st st--ok" if r.status == "Al día" else "st st--atrasada"),
+    ])
+
+
+def summary_tables(data: MacroData, base: pd.Timestamp) -> list:
+    last_raw = {c: s["ultimo_dato"] for c, s in data.series_status.items() if s.get("ultimo_dato")}
+    groups = build_summary(data.df, base, set(data.stale_series()), last_raw)
+    heads = ["Último", "Período", "vs. anterior", "Interanual", f"En {fmt_month(base)}", "24 meses",
+             "Estado del dato"]
+    return [
+        html.Div(
+            html.Table(
+                [html.Thead(html.Tr([html.Th(group, scope="col")] + [html.Th(h, scope="col") for h in heads])),
+                 html.Tbody([_summary_tr(r) for r in rows])],
+                className="summary-table",
+            ),
+            className="table-scroll card summary-card",
+        )
+        for group, rows in groups
+    ]
+
+
+@callback(
+    Output("summary-tables", "children"),
+    Input("summary-base", "value"),
+    State("theme", "data"),
+)
+def update_summary(base: str, theme: str | None):
+    set_theme(theme)
+    return summary_tables(get_macro_data(force=False), pd.Timestamp(base))
+
+
+# --------------------------------------------------------------------------- #
 # Layout
 # --------------------------------------------------------------------------- #
 def layout(data: MacroData, years: int | None) -> html.Div:
@@ -138,6 +190,7 @@ def layout(data: MacroData, years: int | None) -> html.Div:
     f_res = fig_reservas_y_riesgo(win)
     f_fis = fig_resultado_fiscal(win)
 
+    bases = _base_months()
     b100_note = None
     if base_date is not None and win["Fecha"].min() < base_date:
         b100_note = (f"Las series reales comienzan en {fmt_month(base_date)} "
@@ -147,10 +200,22 @@ def layout(data: MacroData, years: int | None) -> html.Div:
         [
             html.Section(
                 [html.H2("Indicadores clave", className="section-title"),
-                 html.Span("Último dato mensual publicado de cada serie", className="section-hint")],
+                 html.Span("Último dato publicado de cada serie. Tocá un nombre para abrirlo en el Explorador.",
+                           className="section-hint")],
                 className="section-head",
             ),
-            kpi_grid(build_kpis(df)),
+            html.Div(
+                [html.Span("Comparar con", className="control-label", id="summary-base-label"),
+                 dcc.RadioItems(
+                     id="summary-base",
+                     options=[{"label": fmt_month(m), "value": f"{m:%Y-%m-%d}"} for m in bases],
+                     value=f"{bases[-1]:%Y-%m-%d}", inline=True, className="segmented",
+                     persistence=True, persistence_type="session",
+                 )],
+                className="summary-controls", role="group", **{"aria-labelledby": "summary-base-label"},
+            ),
+            html.Div(summary_tables(data, bases[-1]), id="summary-tables", className="summary-tables"),
+            html.P("Azul: movimiento favorable. Rojo: adverso. Gris: sin juicio.", className="section-hint"),
             html.Div(
                 [
                     card(insight_list(build_insights(df)), "Lectura rápida",

@@ -21,6 +21,9 @@
   --topbar-bg: rgba(38, 38, 38, 0.92);
   --hover-bg: #333333;
   --hairline: rgba(255, 255, 255, 0.08);
+  --favorable: #78a9ff;
+  --adverso: #ff8389;
+  --table-head: #393939;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-pop: 0 14px 36px rgba(0, 0, 0, 0.55);
   --warn-bg: rgba(241, 194, 27, 0.14);
@@ -66,6 +69,9 @@
   --good: #198038;
   --warn: #8e6a00;
   --bad: #da1e28;
+  --favorable: #0f62fe;
+  --adverso: #da1e28;
+  --table-head: #e0e0e0;
   --topbar-bg: rgba(255, 255, 255, 0.94);
   --hover-bg: #e8e8e8;
   --hairline: rgba(22, 22, 22, 0.08);
@@ -995,3 +1001,35 @@ summary:focus-visible,
   white-space: nowrap;
   border: 0;
 }
+
+/* --------------------------------------------------------------------------
+   Tabla del Resumen
+   -------------------------------------------------------------------------- */
+.summary-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.summary-tables { display: flex; flex-direction: column; gap: 16px; }
+.summary-card { display: block; padding: 0; }
+.summary-table { width: 100%; min-width: 860px; border-collapse: collapse; table-layout: fixed; font-size: 14px; }
+/* Filas de 32 px: tamaño "sm" de la tabla de Carbon */
+.summary-table th, .summary-table td {
+  height: 32px;
+  padding: 2px 8px;
+  text-align: right;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.summary-table tbody tr:last-child > * { border-bottom: 0; }
+.summary-table tbody tr:hover { background: var(--hover-bg); }
+.summary-table thead th { background: var(--table-head); color: var(--text); font-size: 12px; font-weight: 600; white-space: normal; }
+.summary-table th:first-child { width: 27%; padding-left: 16px; text-align: left; white-space: normal; }
+.summary-table thead th:first-child { font-size: 14px; }
+.summary-table tbody th { font-weight: 400; }
+.summary-table th a { color: var(--text); text-underline-offset: 4px; text-decoration-color: var(--border-strong); }
+.summary-table th a:hover { color: var(--link); }
+.summary-table .summary-value { font-weight: 600; }
+.summary-table td img { max-width: 100%; vertical-align: middle; }
+/* Período: "dic 2026 (parcial)" pasa a dos renglones en pantallas angostas */
+.summary-table td.muted:not(.num) { white-space: normal; }
+.summary-table .num { font-variant-numeric: tabular-nums; }
+.tone--good { color: var(--favorable); }
+.tone--bad { color: var(--adverso); }
+.tone--neutral { color: var(--muted); }

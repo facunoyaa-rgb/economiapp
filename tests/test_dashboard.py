@@ -24,6 +24,7 @@ from indicators import (
     build_insights,
     build_kpis,
     build_precios_kpis,
+    build_summary,
     kpi_inflacion,
     sentiment,
 )
@@ -729,3 +730,65 @@ def test_png_export_keeps_colors_of_a_light_figure():
               'theme = null; console.log(a + " " + lightColor("#f4f4f4"));')
     out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout.strip()
     assert out == "#161616 #161616"
+
+
+# --------------------------------------------------------------------------- #
+# Tabla del Resumen
+# --------------------------------------------------------------------------- #
+def _summary_df(**cols) -> pd.DataFrame:
+    """Panel mensual dic 2023 – nov 2026 (36 meses)."""
+    idx = pd.date_range("2023-12-01", "2026-11-01", freq="MS", name="Fecha")
+    return pd.DataFrame({c: f(np.arange(len(idx))) for c, f in cols.items()}, index=idx).reset_index()
+
+
+def _row(df, key, **kwargs):
+    kwargs.setdefault("base", pd.Timestamp("2024-12-01"))
+    return next(r for _, rows in build_summary(df, **kwargs) for r in rows if r.key == key)
+
+
+def test_tabla_agrupa_los_indicadores():
+    groups = build_summary(_summary_df(), pd.Timestamp("2024-12-01"))
+    assert [g for g, _ in groups] == ["Actividad", "Precios y tasas", "Ingresos, crédito y empleo",
+                                      "Sector externo y fiscal"]
+    assert sum(len(rows) for _, rows in groups) == 21
+
+
+def test_tabla_indice_varia_en_porcentaje_e_interanual_usa_la_serie_original():
+    df = _summary_df(EMAE_Desestacionalizado=lambda i: 100 * 1.01 ** i, EMAE_Original=lambda i: 100 + 0.0 * i)
+    r = _row(df, "emae")
+    assert (r.value, r.period) == (fmt_num(100 * 1.01 ** 35, 1), "nov 2026")
+    assert (r.prev.text, r.prev.sentiment) == ("+1,0%", "good")
+    assert (r.yoy.text, r.yoy.sentiment) == ("0,0%", "neutral")
+    assert r.base == fmt_num(100 * 1.01 ** 12, 1)
+    assert len(r.spark) == 24
+
+
+def test_tabla_inflacion_muestra_la_interanual_publicada_y_bajar_es_favorable():
+    df = _summary_df(Inflacion_Mensual_Pct=lambda i: 5.0 - 0.1 * i, Inflacion_Interanual_Pct=lambda i: 30.0 + 0 * i)
+    r = _row(df, "ipc")
+    assert (r.value, r.prev.text, r.prev.sentiment) == ("1,50%", f"{MINUS}0,10 pp", "good")
+    assert (r.yoy.text, r.yoy.sentiment) == ("30,0%", "neutral")
+
+
+def test_tabla_serie_trimestral_no_usa_el_relleno_como_periodo():
+    # 3T 2026 = 8,3; el panel mensual lo repite en agosto y septiembre
+    df = _summary_df(Tasa_Desocupacion=lambda i: np.where(i <= 33, np.where(i >= 31, 8.3, 7.9), np.nan))
+    r = _row(df, "desempleo", last_raw={"Tasa_Desocupacion": "2026-07-01"})
+    assert (r.value, r.period) == ("8,3%", "3T 26")
+    assert (r.prev.text, r.prev.sentiment) == ("+0,4 pp", "bad")
+
+
+def test_tabla_estado_del_dato_segun_las_series_de_origen():
+    df = _summary_df(Saldo_Comercial=lambda i: 100.0 + i)
+    assert _row(df, "saldo").status == "Al día"
+    assert _row(df, "saldo", stale={"Importaciones_CIF"}).status == "Atrasada"
+    vacia = _row(df, "reservas")
+    assert (vacia.value, vacia.status, vacia.spark) == (DASH, "Sin datos", [])
+
+
+def test_resumen_muestra_la_tabla_con_enlaces_al_explorador_y_meses_base(monkeypatch):
+    monkeypatch.setattr(ui.format, "today", lambda: pd.Timestamp("2026-12-29"))
+    html_ = str(resumen.layout(_data_con_serie_atrasada(), 5))
+    assert "?s=EMAE_Desestacionalizado#explorador" in html_
+    assert all(m in html_ for m in ("dic 2023", "dic 2024", "dic 2025"))
+    assert "kpi-card" not in html_

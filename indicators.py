@@ -12,6 +12,7 @@ from typing import Literal
 import pandas as pd
 
 from ui.format import (
+    DASH,
     fmt_ars,
     fmt_ars_millions,
     fmt_day,
@@ -283,6 +284,146 @@ KPI_BUILDERS = [
 
 def build_kpis(df: pd.DataFrame) -> list[KPI]:
     return [b(df) for b in KPI_BUILDERS]
+
+
+# --------------------------------------------------------------------------- #
+# 1b. Tabla del Resumen
+# --------------------------------------------------------------------------- #
+@dataclass
+class SummaryRow:
+    key: str
+    col: str
+    name: str
+    value: str = DASH
+    period: str = DASH
+    prev: Delta = field(default_factory=lambda: Delta(DASH))
+    yoy: Delta = field(default_factory=lambda: Delta(DASH))
+    base: str = DASH
+    spark: list[float] = field(default_factory=list)
+    status: str = "Sin datos"
+
+
+@dataclass(frozen=True)
+class _Spec:
+    key: str
+    col: str
+    name: str
+    kind: Literal["idx", "rate", "abs"]  # variación en %, en puntos porcentuales o en la misma unidad
+    direction: Direction
+    dec: int
+    sources: tuple[str, ...] = ()        # columnas descargadas de las que sale (vacío: la propia)
+    suffix: str = ""
+    scale: float = 1.0
+    yoy_col: str | None = None           # serie original para la interanual
+    yoy_rate: str | None = None          # tasa interanual ya publicada
+    step: int = 1                        # meses por período: 3 trimestral, 6 semestral
+
+
+_IPC = "IPC_Nivel_General"
+
+SUMMARY_GROUPS: list[tuple[str, list[_Spec]]] = [
+    ("Actividad", [
+        _Spec("emae", "EMAE_Desestacionalizado", "EMAE desestacionalizado", "idx", "up", 1, yoy_col="EMAE_Original"),
+        _Spec("ipi", "IPI_Desestacionalizado", "Industria (IPI)", "idx", "up", 1, yoy_col="IPI_Manufacturero"),
+        _Spec("isac", "ISAC_Desestacionalizado", "Construcción (ISAC)", "idx", "up", 1, yoy_col="ISAC_General"),
+        _Spec("uci", "UCI_Industria", "Capacidad instalada", "rate", "up", 1, suffix="%"),
+        _Spec("super", "Supermercados_Constantes", "Ventas en supermercados", "idx", "up", 1),
+    ]),
+    ("Precios y tasas", [
+        _Spec("ipc", "Inflacion_Mensual_Pct", "Inflación mensual", "rate", "down", 2,
+              ("IPC_Variacion_Mensual",), "%", yoy_rate="Inflacion_Interanual_Pct"),
+        _Spec("nucleo", "IPC_Nucleo_Mensual_Pct", "Inflación núcleo mensual", "rate", "down", 2,
+              ("IPC_Nucleo",), "%", yoy_rate="IPC_Nucleo_Interanual_Pct"),
+        _Spec("rem", "REM_Inflacion_12m", "Inflación esperada 12 meses (REM)", "rate", "down", 1, suffix="%"),
+        _Spec("tem", "Tasa_Nominal_Mensual_Pct", "Tasa de plazo fijo mensual", "rate", "neutral", 2,
+              ("Tasa_Interes_Nominal",), "%"),
+        _Spec("treal", "Tasa_Interes_Real_Mensual_Exacta", "Tasa real mensual", "rate", "up", 2,
+              ("Tasa_Interes_Nominal", "IPC_Variacion_Mensual"), "%"),
+    ]),
+    ("Ingresos, crédito y empleo", [
+        _Spec("salario", "Salarios_Real", "Salario real (RIPTE), $ millones", "idx", "up", 2,
+              ("Salarios", _IPC), scale=1e-6),
+        _Spec("credito", "Credito_Interno_Real", "Crédito privado real, $ billones", "idx", "up", 1,
+              ("Credito_Interno", _IPC), scale=1e-6),
+        _Spec("base", "Base_Monetaria_Real", "Base monetaria real, $ billones", "idx", "neutral", 1,
+              ("Base_Monetaria", _IPC), scale=1e-6),
+        _Spec("desempleo", "Tasa_Desocupacion", "Desocupación", "rate", "down", 1, suffix="%", step=3),
+        _Spec("pobreza", "Pobreza_Personas", "Pobreza (personas)", "rate", "down", 1, suffix="%", step=6),
+    ]),
+    ("Sector externo y fiscal", [
+        _Spec("saldo", "Saldo_Comercial", "Saldo comercial, US$ M", "abs", "up", 0,
+              ("Exportaciones_FOB", "Importaciones_CIF")),
+        _Spec("reservas", "Reservas_BCRA", "Reservas brutas, US$ M", "abs", "up", 0),
+        _Spec("riesgo", "Riesgo_Pais", "Riesgo país, pb", "abs", "down", 0),
+        _Spec("dolar", "TC_Mayorista", "Dólar mayorista (promedio), $", "idx", "neutral", 0),
+        _Spec("itcrm", "ITCRM", "Tipo de cambio real multilateral", "idx", "neutral", 1),
+        _Spec("primario", "Resultado_Primario_Base_Caja_Real", "Resultado primario, $ billones", "abs", "up", 1,
+              ("Resultado_Primario_Base_Caja", _IPC), scale=1e-6),
+    ]),
+]
+
+
+def _period(ts: pd.Timestamp, step: int) -> str:
+    if step == 3:
+        return f"{(ts.month - 1) // 3 + 1}T {ts.year % 100:02d}"
+    if step == 6:
+        return f"{(ts.month - 1) // 6 + 1}S {ts.year % 100:02d}"
+    return fmt_month(ts)
+
+
+def _summary_delta(df: pd.DataFrame, col: str, months: int, spec: _Spec) -> Delta:
+    if spec.kind == "idx":
+        d = change_pct(df, col, months)
+    else:
+        d = change_pp(df, col, months)
+        d = None if d is None else d * spec.scale
+    if d is None:
+        return Delta(DASH)
+    if spec.kind == "idx":
+        text = fmt_pct(d, 1, signed=True)
+    elif spec.kind == "rate":
+        text = fmt_pp(d, max(1, spec.dec))
+    else:
+        text = fmt_num(d, spec.dec, signed=True)
+    return Delta(text, sentiment(d, spec.direction, tol=0.005), d)
+
+
+def _summary_row(df: pd.DataFrame, spec: _Spec, base: pd.Timestamp, stale: set[str],
+                 last_raw: dict[str, str]) -> SummaryRow:
+    row = SummaryRow(spec.key, spec.col, spec.name)
+    # En las series trimestrales y semestrales el panel repite el dato hacia adelante: se corta en el último real
+    raw_last = last_raw.get(spec.col)
+    if spec.step > 1 and raw_last and not df.empty:
+        df = df[df["Fecha"] <= pd.Timestamp(raw_last)]
+    lo = last_obs(df, spec.col)
+    if lo is None:
+        return row
+
+    def show(v: float | None) -> str:
+        return DASH if v is None else fmt_num(v * spec.scale, spec.dec) + spec.suffix
+
+    date, last = lo
+    row.value = show(last)
+    row.period = _period(date, spec.step)
+    row.prev = _summary_delta(df, spec.col, spec.step, spec)
+    if spec.yoy_rate:
+        rate = value_at(df, spec.yoy_rate, date)
+        row.yoy = Delta(fmt_pct(rate, 1))
+    else:
+        row.yoy = _summary_delta(df, spec.yoy_col or spec.col, 12, spec)
+    row.base = show(value_at(df, spec.col, base))
+    window_ = _series(df, spec.col)
+    window_ = window_[window_.index > date - pd.DateOffset(months=SPARK_MONTHS)]
+    row.spark = [float(v) * spec.scale for v in window_.iloc[::-1].iloc[::spec.step].iloc[::-1].dropna()]
+    row.status = "Atrasada" if stale & set(spec.sources or (spec.col,)) else "Al día"
+    return row
+
+
+def build_summary(df: pd.DataFrame, base: pd.Timestamp, stale: set[str] | None = None,
+                  last_raw: dict[str, str] | None = None) -> list[tuple[str, list[SummaryRow]]]:
+    """Filas de la tabla del Resumen, comparadas además contra el mes `base`."""
+    return [(group, [_summary_row(df, s, base, stale or set(), last_raw or {}) for s in specs])
+            for group, specs in SUMMARY_GROUPS]
 
 
 # --------------------------------------------------------------------------- #
