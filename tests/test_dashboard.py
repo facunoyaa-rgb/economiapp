@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -705,3 +707,25 @@ def test_no_hardcoded_colors_outside_theme():
     pat = re.compile(r"#[0-9a-fA-F]{6}\b|rgba?\(\s*\d")
     bad = [f.name for f in files if f.name != "theme.py" and pat.search(f.read_text(encoding="utf-8"))]
     assert bad == []
+
+
+def test_png_export_palette_matches_theme():
+    from ui.theme import LIGHT_SERIES, DARK_TO_LIGHT
+    js = (Path(__file__).parents[1] / "assets" / "ui.js").read_text(encoding="utf-8")
+    colorway = js.split("var COLORWAY = [", 1)[1].split("]", 1)[0]
+    assert re.findall(r"#[0-9a-f]{6}", colorway) == LIGHT_SERIES
+    block = js.split("var DARK_TO_LIGHT = {", 1)[1].split("};", 1)[0]
+    assert dict(re.findall(r'"(#[0-9a-f]{6})": "(#[0-9a-f]{6})"', block)) == DARK_TO_LIGHT
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="requiere node")
+def test_png_export_keeps_colors_of_a_light_figure():
+    # En el tema claro #161616 es texto (línea de total), no el fondo oscuro: no se traduce
+    js = (Path(__file__).parents[1] / "assets" / "ui.js").read_text(encoding="utf-8")
+    start = js.index("var DARK_TO_LIGHT = {")
+    code = js[start:js.index("function slug(", start)]
+    script = ("var theme; var document = { documentElement: { getAttribute: function () { return theme; } } };\n"
+              + code + 'theme = "light"; var a = lightColor("#161616");\n'
+              'theme = null; console.log(a + " " + lightColor("#f4f4f4"));')
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout.strip()
+    assert out == "#161616 #161616"
