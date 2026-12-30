@@ -15,45 +15,53 @@ import re
 import plotly.graph_objects as go
 import plotly.io as pio
 
+# Carbon Design System: tema Gray 100 (oscuro) y Gray 10 (claro)
 COLORS = {
-    "bg": "#0e1117",
-    "surface": "#161a22",
-    "surface_2": "#1d222c",
-    "border": "#2a303c",
-    "grid": "#232935",
-    "text": "#e6e9ef",
-    "muted": "#8b94a5",
-    "accent": "#6ea8fe",
-    "good": "#3fb950",
-    "bad": "#f85149",
-    "neutral": "#8b94a5",
+    "bg": "#161616",
+    "surface": "#262626",
+    "surface_2": "#393939",
+    "border": "#393939",
+    "border_strong": "#6f6f6f",
+    "grid": "#393939",
+    "text": "#f4f4f4",
+    "muted": "#c6c6c6",
+    "accent": "#4589ff",
+    "link": "#78a9ff",
+    "good": "#42be65",
+    "bad": "#ff8389",
+    "warn": "#f1c21b",
+    "neutral": "#c6c6c6",
 }
 
 LIGHT_COLORS = {
-    "bg": "#f5f7fa",
+    "bg": "#f4f4f4",
     "surface": "#ffffff",
-    "surface_2": "#ffffff",
-    "border": "#c9d0da",
-    "grid": "#e6eaf0",
-    "text": "#1f2633",
-    "muted": "#5b6475",
-    "accent": "#2f6fd6",
-    "good": "#1f883d",
-    "bad": "#cf222e",
-    "neutral": "#5b6475",
+    "surface_2": "#f4f4f4",
+    "border": "#e0e0e0",
+    "border_strong": "#8d8d8d",
+    "grid": "#e0e0e0",
+    "text": "#161616",
+    "muted": "#525252",
+    "accent": "#0f62fe",
+    "link": "#0f62fe",
+    "good": "#198038",
+    "bad": "#da1e28",
+    "warn": "#8e6a00",
+    "neutral": "#525252",
 }
 
-# Paleta categórica para series (alto contraste sobre fondo oscuro) y su equivalente sobre fondo claro
-SERIES = ["#6ea8fe", "#f2c14e", "#56d364", "#ff7b72", "#d2a8ff", "#79c0ff", "#ffa657"]
-LIGHT_SERIES = ["#2f6fd6", "#b07a00", "#2e9e48", "#d1453b", "#8a5cc7", "#1f8fb8", "#d9731f"]
+# Paleta categórica de visualización de datos de Carbon (primeras 7, en su orden)
+SERIES = ["#8a3ffc", "#33b1ff", "#007d79", "#ff7eb6", "#fa4d56", "#fff1f1", "#6fdc8c"]
+LIGHT_SERIES = ["#6929c4", "#1192e8", "#005d5d", "#9f1853", "#fa4d56", "#520408", "#198038"]
 
 DARK_TO_LIGHT = {
     **{d: l for d, l in zip(SERIES, LIGHT_SERIES)},
-    **{COLORS[k]: LIGHT_COLORS[k] for k in COLORS},
-    "#ffffff": LIGHT_COLORS["text"],   # líneas de total en blanco
+    # surface_2 queda fuera: comparte valor oscuro con border y solo la usa el template
+    **{COLORS[k]: LIGHT_COLORS[k] for k in COLORS if k != "surface_2"},
+    "#ffffff": LIGHT_COLORS["text"],
 }
 
-FONT = "Inter, 'Segoe UI', Roboto, system-ui, sans-serif"
+FONT = "'IBM Plex Sans', 'Segoe UI', Roboto, system-ui, sans-serif"
 
 TEMPLATE_NAME = "macro_dark"
 LIGHT_TEMPLATE_NAME = "macro_light"

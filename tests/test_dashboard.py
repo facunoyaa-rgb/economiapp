@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -414,13 +415,17 @@ def test_dual_axis_takes_series_color():
     assert fig.layout.yaxis2.tickmode == "auto" and fig.layout.yaxis2.showgrid is False
 
 
+def _rgba(h, a):
+    return f"rgba({int(h[1:3], 16)}, {int(h[3:5], 16)}, {int(h[5:7], 16)}, {a})"
+
+
 def test_light_theme_recolors_figure():
     import plotly.graph_objects as go
     from ui.theme import COLORS, LIGHT_COLORS, SERIES, LIGHT_SERIES, set_theme, themed_figure
 
     fig = go.Figure()
     fig.add_scatter(x=[1, 2], y=[1, 2], line=dict(color=SERIES[1]), fill="tozeroy",
-                    fillcolor="rgba(255, 123, 114, 0.08)")
+                    fillcolor=_rgba(COLORS["bad"], 0.08))
     fig.update_layout(yaxis=dict(tickfont=dict(color=COLORS["muted"])))
     set_theme("dark")
     assert themed_figure(fig) is fig
@@ -428,7 +433,7 @@ def test_light_theme_recolors_figure():
     try:
         d = themed_figure(fig)
         assert d["data"][0]["line"]["color"] == LIGHT_SERIES[1]
-        assert d["data"][0]["fillcolor"] == "rgba(209, 69, 59, 0.08)"
+        assert d["data"][0]["fillcolor"] == _rgba(LIGHT_COLORS["bad"], 0.08)
         assert d["layout"]["yaxis"]["tickfont"]["color"] == LIGHT_COLORS["muted"]
         assert d["layout"]["template"]["layout"]["font"]["color"] == LIGHT_COLORS["text"]
     finally:
@@ -667,3 +672,22 @@ def test_serie_diaria_guardada_solo_por_mes_no_figura_atrasada(monkeypatch):
     status = {"Circulacion_Monetaria": {"estado": "ok", "frecuencia": "diaria", "ultimo_dato": "2026-12"}}
     data = pipeline.MacroData(df, datetime.now(timezone.utc), "api", status)
     assert data.stale_series() == []
+
+
+def test_css_variables_match_theme():
+    from ui.theme import COLORS, LIGHT_COLORS
+    css = (Path(__file__).parents[1] / "assets" / "style.css").read_text(encoding="utf-8")
+    names = {"bg": "bg", "surface": "surface", "surface_2": "surface-2", "border": "border",
+             "border_strong": "border-strong", "text": "text", "muted": "muted", "accent": "accent",
+             "link": "link", "good": "good", "bad": "bad", "warn": "warn"}
+    for selector, palette in ((":root {", COLORS), (':root[data-theme="light"] {', LIGHT_COLORS)):
+        block = css.split(selector, 1)[1].split("\n}", 1)[0]
+        for key, var in names.items():
+            assert f"--{var}: {palette[key]};" in block, (selector, var)
+
+
+def test_dark_to_light_has_no_conflicts():
+    from ui.theme import COLORS, LIGHT_COLORS, SERIES, LIGHT_SERIES, DARK_TO_LIGHT
+    pairs = list(zip(SERIES, LIGHT_SERIES)) + [(COLORS[k], LIGHT_COLORS[k]) for k in COLORS if k != "surface_2"]
+    for dark, light in pairs:
+        assert DARK_TO_LIGHT[dark] == light, dark
