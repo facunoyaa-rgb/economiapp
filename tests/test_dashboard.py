@@ -1,6 +1,7 @@
 """Tests unitarios para formateo, cálculo de indicadores, Fisher, pipeline multi-fuente y vistas."""
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -691,3 +692,16 @@ def test_dark_to_light_has_no_conflicts():
     pairs = list(zip(SERIES, LIGHT_SERIES)) + [(COLORS[k], LIGHT_COLORS[k]) for k in COLORS if k != "surface_2"]
     for dark, light in pairs:
         assert DARK_TO_LIGHT[dark] == light, dark
+
+
+def test_alpha():
+    from ui.theme import alpha
+    assert alpha("#4589ff", 0.12) == "rgba(69, 137, 255, 0.12)"
+
+
+def test_no_hardcoded_colors_outside_theme():
+    root = Path(__file__).parents[1]
+    files = [root / "app.py", *(root / "views").glob("*.py"), *(root / "ui").glob("*.py")]
+    pat = re.compile(r"#[0-9a-fA-F]{6}\b|rgba?\(\s*\d")
+    bad = [f.name for f in files if f.name != "theme.py" and pat.search(f.read_text(encoding="utf-8"))]
+    assert bad == []

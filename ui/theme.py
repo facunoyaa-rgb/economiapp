@@ -139,6 +139,12 @@ _RGB_MAP = {_hex_to_rgb(d): _hex_to_rgb(l) for d, l in DARK_TO_LIGHT.items()}
 _RGBA_RE = re.compile(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(,\s*[\d.]+\s*)?\)")
 
 
+def alpha(hex_color: str, a: float) -> str:
+    """Color de la paleta con transparencia, en el formato que traduce themed_figure."""
+    r, g, b = _hex_to_rgb(hex_color)
+    return f"rgba({r}, {g}, {b}, {a})"
+
+
 def _light_str(s: str) -> str:
     low = s.lower()
     if low in DARK_TO_LIGHT:

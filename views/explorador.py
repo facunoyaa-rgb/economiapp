@@ -19,7 +19,7 @@ from series_meta import GROUP_ORDER, HIDDEN, REAL, meta
 from ui.charts import chart_or_empty
 from ui.components import card
 from ui.format import fmt_day, fmt_month, fmt_num
-from ui.theme import SERIES, color, set_theme
+from ui.theme import COLORS, SERIES, color, set_theme
 
 MAX_SERIES = 4
 DAILY_PREFIX = "d."
@@ -286,7 +286,7 @@ def build(data: MacroData, st: ExplorerState, years: int | None) -> ExplorerResu
     if st.log and any((tr.y <= 0).any() for tr in fig.data):
         notes.append("En escala logarítmica no se muestran los valores negativos o cero.")
     if st.transform in ("mm", "ia"):
-        fig.add_hline(y=0, line=dict(color="#8b94a5", width=1, dash="dot"))
+        fig.add_hline(y=0, line=dict(color=COLORS["muted"], width=1, dash="dot"))
     fig.update_xaxes(range=[start, end], hoverformat="%d %b %Y" if any(
         split_key(k)[1] for k in raw) else "%b %Y")
 
@@ -396,7 +396,7 @@ def layout(data: MacroData, years: int | None = None, search: str | None = None)
             ),
             card([controls, html.P(TRANSFORM_HELP, className="explorer-help")], className="explorer-card"),
             dcc.Loading(html.Div(_result_children(data, st, years), id="ex-result"), type="dot",
-                        color="#6ea8fe", delay_show=300),
+                        color=COLORS["accent"], delay_show=300),
         ],
         className="view",
     )
