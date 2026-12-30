@@ -94,7 +94,7 @@ def fig_reservas_y_riesgo(df: pd.DataFrame) -> go.Figure | None:
     fig.update_layout(
         yaxis=dict(title=dict(text="Reservas (USD M)")),
         yaxis2=dict(
-            title=dict(text="Riesgo País (pb)", font=dict(color=COLORS["muted"], size=11)),
+            title=dict(text="Riesgo País (pb)", font=dict(color=COLORS["muted"], size=12)),
             overlaying="y", side="right", showgrid=False, tickfont=dict(color=COLORS["muted"]),
         ),
     )

@@ -79,7 +79,7 @@ def _make_template(c: dict, series: list[str]) -> go.layout.Template:
             hoverlabel=dict(bgcolor=c["surface_2"], bordercolor=c["border"], font=dict(color=c["text"])),
             margin=dict(l=8, r=8, t=8, b=8),
             legend=dict(orientation="h", yanchor="bottom", y=1.0, xanchor="left", x=0,
-                        font=dict(color=c["muted"], size=11), bgcolor="rgba(0,0,0,0)"),
+                        font=dict(color=c["muted"], size=12), bgcolor="rgba(0,0,0,0)"),
             # automargin: Plotly reserva el espacio que necesitan las etiquetas y títulos de cada eje
             # (con margen fijo de 8 px quedaban recortadas fuera del gráfico).
             xaxis=dict(showgrid=False, linecolor=c["border"], tickcolor=c["border"],
@@ -87,7 +87,7 @@ def _make_template(c: dict, series: list[str]) -> go.layout.Template:
                        automargin=True),
             yaxis=dict(gridcolor=c["grid"], linecolor=c["border"], tickfont=dict(color=c["muted"]),
                        zeroline=True, zerolinecolor=c["border"], zerolinewidth=1, separatethousands=True,
-                       title=dict(font=dict(color=c["muted"], size=11), standoff=8), automargin=True),
+                       title=dict(font=dict(color=c["muted"], size=12), standoff=8), automargin=True),
             separators=",.",  # decimal ',' y miles '.' (es-AR)
             bargap=0.25,
         ),

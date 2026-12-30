@@ -136,7 +136,7 @@
     L.plot_bgcolor = LIGHT.bg;
     L.separators = ",.";
     L.colorway = COLORWAY;
-    L.font = { family: "'IBM Plex Sans', 'Segoe UI', Roboto, Arial, sans-serif", size: 13, color: LIGHT.text };
+    L.font = { family: "'IBM Plex Sans', 'Segoe UI', Roboto, Arial, sans-serif", size: 14, color: LIGHT.text };
     L.legend = Object.assign({}, L.legend || {}, {
       font: { color: LIGHT.text, size: 12 }, bgcolor: "rgba(0,0,0,0)",
       orientation: "h", yanchor: "bottom", y: 1.02, xanchor: "left", x: 0,
@@ -157,7 +157,7 @@
     });
     if (!L.xaxis) L.xaxis = {};
     if (!L.yaxis) L.yaxis = { gridcolor: LIGHT.grid, tickfont: { color: LIGHT.muted }, automargin: true };
-    L.title = { text: "<b>" + parts.title + "</b>", x: 0.01, xanchor: "left", y: 0.97, font: { size: 17, color: LIGHT.text } };
+    L.title = { text: "<b>" + parts.title + "</b>", x: 0.01, xanchor: "left", y: 0.97, font: { size: 16, color: LIGHT.text } };
     L.margin = { l: 60, r: 40, t: 110, b: 110 };
     // Fuente al pie, en píxeles desde el borde inferior del área de trazado (debajo de las fechas del eje)
     L.annotations = (L.annotations || []).concat([{

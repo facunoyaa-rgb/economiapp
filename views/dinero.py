@@ -57,7 +57,7 @@ def fig_credito_vs_depositos_reales(df: pd.DataFrame) -> go.Figure | None:
     fig.update_layout(
         yaxis=dict(title=dict(text=f"Millones de $ de {real_base_month(df)}")),
         yaxis2=dict(
-            title=dict(text="Préstamos / Depósitos (%)", font=dict(color=COLORS["muted"], size=11)),
+            title=dict(text="Préstamos / Depósitos (%)", font=dict(color=COLORS["muted"], size=12)),
             overlaying="y", side="right", showgrid=False, ticksuffix="%",
             tickfont=dict(color=COLORS["muted"]),
         ),
@@ -120,7 +120,7 @@ def fig_mercado_laboral_y_pobreza(df: pd.DataFrame) -> go.Figure | None:
     fig.update_layout(
         yaxis=dict(title=dict(text="Porcentaje (%)"), ticksuffix="%"),
         yaxis2=dict(
-            title=dict(text="Canastas Básicas por RIPTE", font=dict(color=COLORS["muted"], size=11)),
+            title=dict(text="Canastas Básicas por RIPTE", font=dict(color=COLORS["muted"], size=12)),
             overlaying="y", side="right", showgrid=False,
             tickfont=dict(color=COLORS["muted"]),
         ),

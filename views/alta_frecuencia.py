@@ -90,7 +90,7 @@ def fig_dolares_y_brecha(df: pd.DataFrame) -> go.Figure | None:
     fig.update_layout(
         yaxis=dict(title=dict(text="ARS por USD")),
         yaxis2=dict(
-            title=dict(text="Brecha (%)", font=dict(color=COLORS["muted"], size=11)),
+            title=dict(text="Brecha (%)", font=dict(color=COLORS["muted"], size=12)),
             overlaying="y", side="right", showgrid=False, ticksuffix="%",
             tickfont=dict(color=COLORS["muted"]),
         ),
@@ -116,7 +116,7 @@ def fig_riesgo_y_reservas_diario(df: pd.DataFrame) -> go.Figure | None:
     fig.update_layout(
         yaxis=dict(title=dict(text="Reservas (USD M)")),
         yaxis2=dict(
-            title=dict(text="Riesgo País (pb)", font=dict(color=COLORS["muted"], size=11)),
+            title=dict(text="Riesgo País (pb)", font=dict(color=COLORS["muted"], size=12)),
             overlaying="y", side="right", showgrid=False, tickfont=dict(color=COLORS["muted"]),
         ),
     )

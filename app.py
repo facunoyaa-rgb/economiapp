@@ -32,7 +32,7 @@ app = Dash(
     title=APP_NAME,
     update_title=None,
     external_stylesheets=[
-        "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap",
+        "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap",
     ],
     external_scripts=["https://cdn.plot.ly/plotly-locale-es-latest.js"],
     suppress_callback_exceptions=True,
