@@ -409,13 +409,13 @@ def test_dual_axis_takes_series_color():
     from ui.components import color_dual_axes
 
     fig = go.Figure()
-    fig.add_scatter(x=[1, 2], y=[1, 2], line=dict(color="#111111"))
-    fig.add_scatter(x=[1, 2], y=[3, 4], line=dict(color="#222222"), yaxis="y2")
+    fig.add_scatter(x=[1, 2], y=[1, 2], line=dict(color="#f1c21b"))
+    fig.add_scatter(x=[1, 2], y=[3, 4], line=dict(color="#33b1ff"), yaxis="y2")
     fig.update_layout(yaxis2=dict(overlaying="y", side="right"))
     color_dual_axes(fig)
-    assert fig.layout.yaxis.tickfont.color == "#111111"
-    assert fig.layout.yaxis2.tickfont.color == "#222222"
-    assert fig.layout.yaxis2.title.font.color == "#222222"
+    assert fig.layout.yaxis.tickfont.color == "#f1c21b"
+    assert fig.layout.yaxis2.tickfont.color == "#33b1ff"
+    assert fig.layout.yaxis2.title.font.color == "#33b1ff"
     assert fig.layout.yaxis2.tickmode == "auto" and fig.layout.yaxis2.showgrid is False
 
 
@@ -792,3 +792,72 @@ def test_resumen_muestra_la_tabla_con_enlaces_al_explorador_y_meses_base(monkeyp
     assert "?s=EMAE_Desestacionalizado#explorador" in html_
     assert all(m in html_ for m in ("dic 2023", "dic 2024", "dic 2025"))
     assert "kpi-card" not in html_
+
+
+# --------------------------------------------------------------------------- #
+# Legibilidad (revisión final)
+# --------------------------------------------------------------------------- #
+def _css() -> str:
+    return (Path(__file__).parents[1] / "assets" / "style.css").read_text(encoding="utf-8")
+
+
+def _ratio(a: str, b: str) -> float:
+    def lum(h):
+        c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        c = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_selected_controls_are_readable_in_dark():
+    from ui.theme import COLORS
+    css = _css()
+    assert "--Dash-Fill-Interactive-Strong: var(--link);" in css
+    checked = css.split('.segmented label:has(input[type="radio"]:checked) {', 1)[1].split("}", 1)[0]
+    assert "color: var(--link);" in checked
+    assert _ratio(COLORS["link"], COLORS["surface_2"]) >= 4.5
+
+
+def test_selected_segment_has_a_visible_fill_in_light():
+    rule = ':root[data-theme="light"] .segmented label:has(input[type="radio"]:checked) {'
+    assert rule in _css()
+    body = _css().split(rule, 1)[1].split("}", 1)[0]
+    assert "background: var(--surface);" in body and "var(--border-strong)" in body
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_dual_axes_are_tinted_only_with_colors_readable_as_text(theme):
+    import plotly.graph_objects as go
+    from ui.components import color_dual_axes
+    from ui.theme import COLORS, LIGHT_COLORS, SERIES, color, set_theme
+
+    surface = (COLORS if theme == "dark" else LIGHT_COLORS)["surface"]
+    set_theme(theme)
+    try:
+        for c in SERIES:
+            fig = go.Figure()
+            fig.add_scatter(x=[1], y=[1], line=dict(color=c))
+            fig.add_scatter(x=[1], y=[1], line=dict(color=c), yaxis="y2")
+            fig.update_layout(yaxis2=dict(overlaying="y", side="right"))
+            color_dual_axes(fig)
+            expected = c if _ratio(color(c), surface) >= 4.5 else None
+            assert fig.layout.yaxis.tickfont.color == expected, c
+    finally:
+        set_theme("dark")
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="requiere node")
+def test_png_export_translates_transparent_fills():
+    js = (Path(__file__).parents[1] / "assets" / "ui.js").read_text(encoding="utf-8")
+    start = js.index("var DARK_TO_LIGHT = {")
+    code = js[start:js.index("function slug(", start)]
+    script = ("var document = { documentElement: { getAttribute: function () { return null; } } };\n"
+              + code + 'console.log(lightColor("rgba(255, 126, 182, 0.08)"));')
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout.strip()
+    assert out == "rgba(159, 24, 83, 0.08)"
+    assert "c.fillcolor = lightColor(c.fillcolor)" in js
+
+
+def test_loading_dots_stay_round():
+    assert '[class*="dash-"]:not([class*="dash-dot-spinner"]) {' in _css()

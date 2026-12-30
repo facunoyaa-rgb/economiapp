@@ -35,7 +35,7 @@
   color-scheme: dark;
   /* Componentes de Dash 4 (Dropdown, selectores de fecha, Checklist) */
   --Dash-Fill-Inverse-Strong: var(--surface-2);
-  --Dash-Fill-Interactive-Strong: var(--accent);
+  --Dash-Fill-Interactive-Strong: var(--link);
   --Dash-Fill-Interactive-Weak: rgba(69, 137, 255, 0.08);
   --Dash-Fill-Primary-Hover: rgba(255, 255, 255, 0.05);
   --Dash-Fill-Primary-Active: rgba(69, 137, 255, 0.16);
@@ -241,7 +241,13 @@ html, body {
 
 .segmented label:has(input[type="radio"]:checked) {
   background: var(--surface-2);
-  color: var(--accent);
+  color: var(--link);
+}
+
+/* En claro, el fondo y la capa 2 son el mismo gris: la opción elegida va en blanco con borde */
+:root[data-theme="light"] .segmented label:has(input[type="radio"]:checked) {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
 /* Refresh Button */
@@ -923,7 +929,7 @@ summary:focus-visible,
   vertical-align: baseline;
 }
 /* Esquinas rectas también en los componentes propios de Dash (traen 4 px) */
-[class*="dash-"] {
+[class*="dash-"]:not([class*="dash-dot-spinner"]) {
   border-radius: 0 !important;
 }
 .checklist label {

@@ -145,6 +145,18 @@ def alpha(hex_color: str, a: float) -> str:
     return f"rgba({r}, {g}, {b}, {a})"
 
 
+def readable_on_card(c: str) -> bool:
+    """¿Alcanza el contraste de texto (4,5:1) sobre la tarjeta del tema activo?"""
+    def lum(h: str) -> float:
+        v = [x / 255 for x in _hex_to_rgb(h)]
+        v = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in v]
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+
+    surface = (LIGHT_COLORS if current_theme() == "light" else COLORS)["surface"]
+    hi, lo = sorted((lum(color(c)), lum(surface)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05) >= 4.5
+
+
 def _light_str(s: str) -> str:
     low = s.lower()
     if low in DARK_TO_LIGHT:

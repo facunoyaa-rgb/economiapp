@@ -8,7 +8,7 @@ import numpy as np
 from dash import dcc, html
 
 from indicators import KPI
-from ui.theme import COLORS, GRAPH_CONFIG, color, themed_figure
+from ui.theme import COLORS, GRAPH_CONFIG, color, readable_on_card, themed_figure
 
 SENTIMENT_COLOR = {"good": COLORS["good"], "bad": COLORS["bad"], "neutral": COLORS["muted"]}
 
@@ -175,6 +175,7 @@ def color_dual_axes(fig) -> None:
     """En gráficos con eje derecho, pinta cada eje (números y título) con el color de su serie.
 
     Si un eje tiene varias series de distinto color, queda en gris: el color solo ayuda cuando es unívoco.
+    También queda en gris si el color de la serie no se lee como texto sobre la tarjeta.
     """
     y2 = fig.layout["yaxis2"] if "yaxis2" in fig.layout else None
     if y2 is None or not y2.overlaying:
@@ -185,6 +186,8 @@ def color_dual_axes(fig) -> None:
         if len(colors) != 1 or None in colors:
             continue
         c = colors.pop()
+        if not readable_on_card(c):
+            continue
         fig.update_layout({axis_name: dict(tickfont=dict(color=c), title=dict(font=dict(color=c)))})
     # La grilla es la del eje izquierdo. Sin grilla propia, el eje derecho puede tener marcas "redondas":
     # con tickmode "sync" (el que Plotly usa por defecto en ejes superpuestos) caían en valores como 2.418.

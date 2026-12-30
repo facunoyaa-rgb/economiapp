@@ -51,7 +51,15 @@
     if (Array.isArray(c)) return c.map(lightColor);
     // En el tema claro la figura ya viene traducida (#161616 es ahí el texto, no el fondo oscuro)
     if (document.documentElement.getAttribute("data-theme") === "light") return c;
-    return typeof c === "string" && DARK_TO_LIGHT[c.toLowerCase()] ? DARK_TO_LIGHT[c.toLowerCase()] : c;
+    if (typeof c !== "string") return c;
+    // rellenos con transparencia: se traduce el color base y se conserva la opacidad
+    var m = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(c);
+    if (!m) return DARK_TO_LIGHT[c.toLowerCase()] || c;
+    var base = "#" + [m[1], m[2], m[3]].map(function (n) { return Number(n).toString(16).padStart(2, "0"); }).join("");
+    var to = DARK_TO_LIGHT[base];
+    if (!to) return c;
+    var rgb = [1, 3, 5].map(function (i) { return parseInt(to.slice(i, i + 2), 16); });
+    return "rgba(" + rgb.join(", ") + ", " + m[4] + ")";
   }
 
   function slug(text) {
@@ -175,6 +183,7 @@
       var c = JSON.parse(JSON.stringify(t));
       if (c.line && c.line.color) c.line.color = lightColor(c.line.color);
       if (c.marker && c.marker.color) c.marker.color = lightColor(c.marker.color);
+      if (c.fillcolor) c.fillcolor = lightColor(c.fillcolor);
       c.textfont = Object.assign({}, c.textfont || {}, { color: LIGHT.text });
       return c;
     });
